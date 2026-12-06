@@ -1,0 +1,33 @@
+# Generated WebView bundle (rebuilt by Gradle/CI)
+app/src/main/assets/index.html
+
+# Android/Gradle outputs
+.gradle/
+build/
+app/build/
+dist/
+*.apk
+*.aab
+
+# Local IDE and machine settings
+.idea/
+*.iml
+local.properties
+__pycache__/
+*.pyc
+
+# Never commit signing material or access credentials
+*.jks
+*.keystore
+.env
+.env.*
+
+# Additional private signing and local credential files
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+credentials.json
+secrets.json

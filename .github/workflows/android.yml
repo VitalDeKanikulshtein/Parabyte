@@ -1,0 +1,132 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/**', 'web-src/**', 'tests/**', 'build.gradle', 'build_web.py', '.github/workflows/android.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+      code: ${{ steps.version.outputs.code }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK platform and build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run tests
+        run: node tests/test_collected_menu.cjs
+      - name: Bundle web interface
+        run: python3 build_web.py
+      - name: Read version
+        id: version
+        run: |
+          code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*/\1/p' app/build.gradle)
+          version=$(sed -nE "s/^[[:space:]]*versionName '([^']+)'.*/\1/p" app/build.gradle)
+          test -n "$code" && test -n "$version"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Configure persistent release signing
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.PARABYTE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PARABYTE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/parabyte.jks"
+            keytool -list -keystore "$RUNNER_TEMP/parabyte.jks" -storepass:env KEYSTORE_PASSWORD -alias parabyte >/dev/null
+            echo "PARABYTE_KEYSTORE=$RUNNER_TEMP/parabyte.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No permanent signing key configured. Building debug APK only. Do not rely on update compatibility."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build APK
+        env:
+          PARABYTE_KEYSTORE_PASSWORD: ${{ secrets.PARABYTE_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          mkdir -p dist
+          if [ -n "$PARABYTE_KEYSTORE" ]; then
+            gradle --no-daemon :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "dist/Parabyte-$VERSION_CODE.apk"
+          else
+            gradle --no-daemon :app:assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "dist/Parabyte-$VERSION_CODE-debug.apk"
+          fi
+      - name: Verify signed APK continuity
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          current=$(find dist -name '*.apk' -print -quit)
+          "$signer" verify --print-certs "$current" | tee "$RUNNER_TEMP/current-cert.txt"
+          if ! tag=$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>"$RUNNER_TEMP/release-error.txt"); then
+            if [ "$(gh release list --repo "$REPO" --limit 1 --json tagName --jq 'length')" = 0 ]; then
+              echo 'No previous release; using the configured permanent signing key.'
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/release-error.txt" >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/previous-release"
+          gh release download "$tag" --repo "$REPO" --pattern 'Parabyte-*.apk' --dir "$RUNNER_TEMP/previous-release"
+          previous=$(find "$RUNNER_TEMP/previous-release" -name '*.apk' -print -quit)
+          "$signer" verify --print-certs "$previous" | tee "$RUNNER_TEMP/previous-cert.txt"
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/previous-cert.txt") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/current-cert.txt") || { echo "::error::Signing certificate changed; refusing to publish an incompatible update"; exit 1; }
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Parabyte-v${{ steps.version.outputs.version }}-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove signing key from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/parabyte.jks"
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Parabyte-v${{ needs.build.outputs.version }}-apk
+          path: dist
+      - name: Publish original signed APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
+        run: |
+          tag="v$VERSION"
+          if [ "$VERSION" = "1.0.0" ]; then tag="v1.0.0-public"; fi
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists. Increment versionCode and versionName for another update."
+            exit 0
+          fi
+          gh release create "$tag" "dist/Parabyte-$CODE.apk" --repo "$REPO" --target "$COMMIT" --title "Parabyte $VERSION" --generate-notes --latest

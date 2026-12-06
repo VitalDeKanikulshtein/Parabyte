@@ -1,0 +1,22 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),path=require('path');
+const root=path.join(__dirname,'..');
+const app={innerHTML:''};
+const ctx={window:{scrollTo(){}},document:{getElementById:id=>id==='app'?app:null,addEventListener(){},body:{classList:{toggle(){}}}},localStorage:{getItem(){return null},setItem(){}},Blob,Intl,Date,Math,Number,String,Array,Map,Set,JSON,console,setTimeout,clearTimeout};
+vm.createContext(ctx);
+for(const file of ['app/src/main/assets/menu.js','app/src/main/assets/core.js','web-src/app.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
+assert.equal(vm.runInContext('products().length',ctx),0);
+assert.equal(vm.runInContext('groupsOfPlaces().length',ctx),0);
+assert(app.innerHTML.includes('ПараБайт'));
+vm.runInContext("state.customPlaces=[{id:'test',name:'Test'}];state.customProducts=[{id:'food',name:'Test food',chain:'Test',price:100,weight:200,kcal:300,protein:10,fat:10,carbs:40,custom:true}];",ctx);
+assert.equal(vm.runInContext('products().length',ctx),1);
+assert.equal(vm.runInContext('menuSnapshot().products.length',ctx),1);
+console.log('OK: empty catalog and user-created items');
+
+vm.runInContext(`state.productOverrides={legacy:{name:'Legacy food',chain:'Test',category:'Бургеры',weight:200,kcal:300,protein:10,fat:10,carbs:40,price:100,variants:[{value:200,label:'200 г',weight:200,kcal:300,protein:10,fat:10,carbs:40,price:100,photo:'data:image/png;base64,AAAA'}]}};recoverOrphanEdits(state);recoverOrphanEdits(state);`,ctx);
+assert.equal(vm.runInContext("state.customProducts.filter(x=>x.id==='legacy').length",ctx),1);
+assert.equal(vm.runInContext("menuSnapshot().products.find(x=>x.id==='legacy').variants[0].photo",ctx),'data:image/png;base64,AAAA');
+const snapshot=vm.runInContext('JSON.stringify(menuSnapshot())',ctx);
+ctx.snapshot=snapshot;
+vm.runInContext("state.customProducts=[];state.productOverrides={};applyMenuSnapshot(snapshot,'replace')",ctx);
+assert.equal(vm.runInContext("state.customProducts.find(x=>x.id==='legacy').variants[0].value",ctx),200);
+console.log('OK: orphan migration, idempotency, photo and size export/import');

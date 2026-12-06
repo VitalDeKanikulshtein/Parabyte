@@ -1,0 +1,53 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'ru.parabyte'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ru.parabyte.personal'
+        minSdk 26
+        targetSdk 34
+        versionCode 44
+        versionName '1.0.0'
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('PARABYTE_KEYSTORE')) {
+                storeFile file(System.getenv('PARABYTE_KEYSTORE'))
+                storePassword System.getenv('PARABYTE_KEYSTORE_PASSWORD')
+                keyAlias 'parabyte'
+                keyPassword System.getenv('PARABYTE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('PARABYTE_KEYSTORE')) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+/*
+ * The WebView page is generated from web-src/ and is intentionally not tracked
+ * in Git. Bundling before Android merges assets avoids shipping stale JS.
+ */
+tasks.register('bundleWeb', Exec) {
+    workingDir rootProject.projectDir
+    if (System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) {
+        commandLine 'py', '-3', 'build_web.py'
+    } else {
+        commandLine 'python3', 'build_web.py'
+    }
+}
+tasks.named('preBuild') { dependsOn tasks.named('bundleWeb') }
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
+    dependsOn tasks.named('bundleWeb')
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
