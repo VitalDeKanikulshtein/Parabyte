@@ -19,6 +19,25 @@ Android 8.0 и выше · Версия 1.0.0
 - **Импорт и экспорт** — перенос пользовательского каталога в формате JSON.
 - **Обновления** — проверка новых версий непосредственно в приложении.
 
+## Интерфейс приложения
+
+<table>
+  <tr>
+    <th>Сегодня</th>
+    <th>Месяц</th>
+    <th>Меню</th>
+    <th>Сравнить</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/today.webp" width="200" alt="План питания на день"></td>
+    <td><img src="docs/screenshots/month.webp" width="200" alt="Календарь питания"></td>
+    <td><img src="docs/screenshots/menu.webp" width="200" alt="Пользовательский каталог"></td>
+    <td><img src="docs/screenshots/compare.webp" width="200" alt="Сравнение вариантов питания"></td>
+  </tr>
+</table>
+
+*На скриншотах показан пример интерфейса с демонстрационным каталогом; изображение лунного бургера создано специально для иллюстрации. Приведённые блюда, цены и суммы не входят в поставку приложения.*
+
 ## Технологии
 
 Java 17, Android SDK, Android WebView, HTML, CSS, JavaScript, Gradle, GitHub Actions.
