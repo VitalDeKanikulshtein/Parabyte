@@ -256,7 +256,7 @@ details>summary{cursor:pointer;user-select:none;touch-action:manipulation}
 .budget-grid{align-items:stretch;grid-auto-rows:minmax(0,auto)}
 .budget-grid>label{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 .budget-grid>label input,.budget-grid>label select{height:46px;box-sizing:border-box;flex:0 0 46px}
-.budget-grid>.budget-save{grid-column:2;align-self:end;min-height:46px;padding:9px 5px;font-size:clamp(11px,3vw,14px);box-sizing:border-box}
+.budget-grid>.budget-save{grid-column:1/-1;width:100%;align-self:end;min-height:44px;padding:10px 12px;font-size:14px;box-sizing:border-box}
 .compare-basket-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .compare-basket-header>b{font-size:14px}
 .compare-remove{background:#fff1e9;color:#8d3a2c;border:1px solid #ebcabe;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:800;white-space:nowrap}
@@ -342,3 +342,6 @@ details>summary{cursor:pointer;user-select:none;touch-action:manipulation}
 .layout-switch[data-selected] button[aria-pressed="true"]{background:#fff!important;box-shadow:0 1px 3px #6c410e18!important;color:#805012}
 .layout-switch[data-selected] button[aria-pressed="false"]{background:transparent!important;box-shadow:none!important}
 .offers,.catalog,.product-grid{animation:none!important;transition:none!important}
+
+/* Compact main-screen actions, keeping a 44px touch target. */
+.day-info .day-status{margin-top:8px;gap:6px;flex-wrap:nowrap}.day-info .day-status button{flex:1 1 0;min-width:0;min-height:44px;padding:5px 7px;font-size:clamp(10px,2.9vw,12px);line-height:1.2;border-radius:10px;overflow-wrap:anywhere}.day-info .when{padding:9px 10px;margin-bottom:0}.day-info{padding:14px}
