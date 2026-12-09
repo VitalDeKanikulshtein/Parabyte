@@ -1,0 +1,66 @@
+const assert=require('node:assert/strict');
+const L=require('../web-src/live-menus.js');
+const dish=(id,name,price,weight,kcal,protein,fat,carbs)=>({main_info:{id,name,price,adult:false},composition:{unit:{amount:weight,name:'г'},kcals:{amount:kcal},proteins:{amount:protein},fats:{amount:fat},carbs:{amount:carbs}}});
+const rows=(...values)=>values.map((v,i)=>i.toString(16)+':'+JSON.stringify(v)).join('\n');
+
+async function run(){
+ const angus=dish(1735,'Ангус Пармеджано',62999,320,900,39,56,59);
+ const parsed=L.bkDish(angus,'296');
+ assert.equal(parsed.price,629.99);assert.equal(parsed.weight,320);assert.equal(parsed.kcal,900);
+ // Sanitized shape and numeric example from the public group/coupon response.
+ const nuggets=dish(103,'Наггетсы (9 шт.)',9999,124,360,19,21,24);
+ const bigger={...dish(105,'Наггетсы (12 шт.)',15998,165,480,26,28,32),upsale:true,upsale_price:5999};
+ const coupon={main_info:{id:7382,name:'9 наггетсов за 99,99',price:0},slots:[{min_limit:1,max_limit:1,dishes:[{...nuggets,upsale:false},bigger]}]};
+ const c=L.bkCoupon(coupon,'296');
+ assert.equal(c.price,99.99);assert.equal(c.kcal,360);assert.equal(c.liveOptions[0].choices[1].delta,59.99);
+ assert.equal(L.bkCoupon({...coupon,main_info:{...coupon.main_info,price:2000}},'296').liveUnverified,true);
+ const catalog={result:{categories:[{menu_positions:[{id:271,type:'group'},{id:7382,type:'general_coupon'}]}],keys:{prices_key:'guest-test'}}};
+ const calls=[];
+ const b=await L.burgerKing(async(op,r,id,key)=>{
+  calls.push([op,id,key]);
+  if(op==='bk-menu')return JSON.stringify(catalog);
+  assert.equal(key,'guest-test');
+  if(op==='bk-group')return JSON.stringify({result:{group:{dishes:[angus,nuggets,bigger]}}});
+  return JSON.stringify({result:{general_coupon:coupon}});
+ },'296');
+ assert.equal(b.products.length,3);assert.equal(b.combos.length,1);assert.equal(b.partial,false);
+ assert.equal(b.combos[0].partIds[0],L.idFor('bk','296','dish',103));
+ assert.equal(b.combos[0].swaps[0].options[0].delta,59.99);
+ assert.equal(calls.length,3);
+
+ const info={id:'1727535',rkeeperCode:'1',name:'Шефбургер оригинальный',priceMinor:14900,type:'dish',salesChannels:['kiosk_instore','mobile_instore']};
+ const schema={'@type':'Product',sku:'1727535',name:info.name,offers:{price:'149'}};
+ const detail=rows({dangerouslySetInnerHTML:{__html:JSON.stringify(schema)}},{nutrition:{calories:212.75,proteins:14.13,fats:8.45,carbohydrates:20.04},weight:{value:203,unit:'gr'}});
+ const rs=L.rsBase(info,'74015173',L.flight(detail));assert.equal(rs.kcal,431.88);assert.equal(rs.protein,28.68);assert.equal(rs.price,149);
+ const menu=rows({currentStoreId:'74015173',currentAddress:'Уфа'},{dishes:[info]});
+ const offer={id:'758025',rkeeperCode:'8358',name:'Чизбургер комбо',priceMinor:28700,oldPriceMinor:34100,type:'combo',salesChannels:['mobile_instore','kiosk_instore']};
+ const coupons=rows({mobileCoupons:[offer],kioskCoupons:[offer]});
+ const comboRows=rows({dangerouslySetInnerHTML:{__html:JSON.stringify({'@type':'Product',sku:'758025',name:offer.name,offers:{price:'287'}})}},
+  ['$','section','758054',{children:[['$','h2',null,{children:'Бургер'}],{href:'/product/921657',children:{alt:'Чизбургер'}}]}]);
+ const result=await L.rostics(async(op,r,id)=>{
+  if(op==='rs-menu')return menu;
+  if(op==='rs-coupons')return coupons;
+  if(op==='rs-promo')return rows({href:'/promo/crazydays'});
+  if(op==='rs-product')return id==='758025'?comboRows:detail;
+  throw Error('unexpected request '+op);
+ },'74015173');
+ assert.equal(result.products.length,1);assert.equal(result.combos.length,1);
+ assert.equal(result.combos[0].price,287);assert.equal(result.combos[0].liveUnverified,true);
+ assert.equal(result.combos[0].liveOptions[0].choices[0].delta,null);
+ assert.equal(result.promos[0],'/promo/crazydays');
+ await assert.rejects(()=>L.rostics(async()=>rows({currentStoreId:'123'}),'74015173'),/ресторан/);
+
+ const local={id:'user_1',name:'Ручной продукт',price:100};
+ const updated={...parsed,price:500};
+ assert.equal(L.merge([local,parsed],[updated],'bk','296',false)[0],local);
+ assert.equal(L.merge([parsed],[updated],'bk','296',false)[0].price,500);
+ assert.equal(L.merge([{...parsed,livePinned:true}],[updated],'bk','296',false)[0].price,629.99);
+ assert.equal(L.merge([parsed],[],'bk','296',true)[0].liveUnavailable,false);
+ assert.equal(L.merge([parsed],[],'bk','296',false)[0].liveUnavailable,true);
+ assert.equal(L.merge([parsed],[],'bk','999',true)[0].liveUnavailable,true);
+ assert.equal(L.merge([], [updated], 'bk','296',false,[updated.id]).length,0);
+ assert.equal(L.photo('https://evil.example/x.png'),null);
+ assert.equal(L.photo('https://s82079.cdn.ngenix.net/imo/transform/profile=web0common0product0card/a-b'), 'https://s82079.cdn.ngenix.net/imo/transform/profile=web0common0product0card/a-b');
+ console.log('OK: guest menu parsing, price units, coupon swaps, RSC, restaurant checks, cache and user edits');
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
