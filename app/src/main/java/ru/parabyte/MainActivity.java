@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private AppUpdater updater;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService menuIo = Executors.newSingleThreadExecutor();
+    private final RestaurantMenuTransport menuTransport = new RestaurantMenuTransport();
     private static final String BASE = "https://dev.uust-time.ru/api/v/852972";
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -153,6 +155,18 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void requestMenu(String requestId, String operation, String restaurant, String id, String key) {
+            if (requestId == null || !requestId.matches("p[a-z0-9]{6,24}")) return;
+            menuIo.submit(() -> {
+                try {
+                    String result = menuTransport.request(operation, restaurant, id, key);
+                    send(requestId, new JSONObject().put("text", result).toString(), null);
+                } catch (Exception error) {
+                    send(requestId, null, "Не удалось получить меню: " + error.getMessage());
+                }
+            });
+        }
+
         @JavascriptInterface public void request(String requestId, String kind, String groupId) {
             if (requestId == null || !requestId.matches("p[a-z0-9]{6,24}")) return;
             final String url;
@@ -262,6 +276,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if(updater!=null)updater.close();
         io.shutdownNow();
+        menuIo.shutdownNow();
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();
     }
