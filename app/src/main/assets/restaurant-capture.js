@@ -11,7 +11,7 @@
   let u;try{u=new URL(url,location.href);}catch(e){return null;}
   if(u.protocol!=='https:')return null;
   method=String(method||'GET').toUpperCase();
-  if(source==='bk'&&u.hostname==='orderapp.burgerkingrus.ru'&&method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon))?$/.test(u.pathname)){
+  if(source==='bk'&&u.hostname==='orderapp.burgerkingrus.ru'&&method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon|combo))?$/.test(u.pathname)){
    try{
     const p=JSON.parse(body).params;
     if(!/^\d{1,12}$/.test(String(p.restaurant_id))||p.type!=='stay')return null;
@@ -33,6 +33,7 @@
    const clean={};
    if(meta.url.endsWith('/group'))clean.group=r.group;
    else if(meta.url.endsWith('/general_coupon'))clean.general_coupon=r.general_coupon;
+   else if(meta.url.endsWith('/combo'))clean.combo=r.combo;
    else for(const [k,v] of Object.entries(r)){
     if(/^(categories|dish|dishes|group|groups|combo|combos|general_coupon|general_coupons|menu_positions|positions|items|menu|keys|data|products|catalog|entities|menu_items)$/i.test(k))clean[k]=v;
    }
@@ -64,7 +65,7 @@
    url=typeof input==='string'||input instanceof URL?String(input):input.url;
    method=String(init?.method||input?.method||'GET').toUpperCase();
    const u=new URL(url,location.href);
-   candidate=u.protocol==='https:'&&(source==='bk'&&u.hostname==='orderapp.burgerkingrus.ru'&&method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon))?$/.test(u.pathname)||
+   candidate=u.protocol==='https:'&&(source==='bk'&&u.hostname==='orderapp.burgerkingrus.ru'&&method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon|combo))?$/.test(u.pathname)||
     source==='rs'&&u.hostname==='rostics.ru'&&(method==='GET'&&/^\/(?:coupons|promo|category\/\d+|product\/\d+)?$/.test(u.pathname)||method==='POST'&&u.pathname==='/'));
    if(candidate&&method==='POST')bodyPromise=typeof init?.body==='string'?Promise.resolve(init.body):input instanceof Request?input.clone().text().catch(()=>''):Promise.resolve('');
   }catch(e){candidate=false;}

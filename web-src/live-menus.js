@@ -11,7 +11,8 @@ const LiveMenus=(()=>{
  const walk=(x,fn)=>{if(!x||typeof x!=='object')return;fn(x);for(const v of Object.values(x))walk(v,fn);};
  const kindOf=name=>/бургер|воппер|сэндвич|ангус|ростмастер|шеф|маэстро|лонг|стейкхаус/i.test(name)?'main':/ролл|твистер/i.test(name)?'rolls':/картоф|луков|фри|снэк|соус|приправа/i.test(name)?'side':/наггет|крыл|стрипс|байт|куриные/i.test(name)?'protein':/кола|напит|сок|лимонад|фрустайл|вода|эвервесс|чай|кофе|милкшейк/i.test(name)?'drink':/морожен|рожок|пирож|десерт|печенье/i.test(name)?'dessert':'main';
  const category={main:'Бургеры',side:'Закуски',protein:'Курица',drink:'Напитки',dessert:'Десерты',rolls:'Роллы',combo:'Комбо'};
- const photo=v=>typeof v==='string'&&/^https:\/\/s82079\.cdn\.ngenix\.net\/imo\/[A-Za-z0-9_./=%-]+$/.test(v)&&v.length<1000?v:null;
+ const photo=v=>typeof v==='string'&&v.length<1000&&(/^https:\/\/s82079\.cdn\.ngenix\.net\/imo\/[A-Za-z0-9_./=%-]+$/.test(v)||/^https:\/\/orderapp-app-static\.burgerkingrus\.ru\/x256\/catalog\/images\/(?:dishes|group)\/[a-f0-9]+\.(?:png|webp|jpg)$/i.test(v))?v:null;
+ const bkPhoto=path=>typeof path==='string'?photo('https://orderapp-app-static.burgerkingrus.ru/x256/'+path):null;
  const base=(source,restaurant,id,name,price,combo=false)=>{
   const mealType=combo?'combo':kindOf(name);
   return {id:idFor(source,restaurant,combo?'combo':'dish',id),name:String(name).slice(0,140),chain:CHAINS[source],category:category[mealType],mealType,custom:true,combo,price,weight:null,kcal:null,protein:null,fat:null,carbs:null,liveSource:source,liveRestaurant:String(restaurant),liveId:String(id)};
@@ -20,11 +21,11 @@ const LiveMenus=(()=>{
  const sum=(target,items)=>{for(const k of fields)target[k]=items.length&&items.every(x=>num(x[k])!==null)?rounded(items.reduce((s,x)=>s+Number(x[k]),0)):null;};
  function bkDish(d,restaurant){
   const m=d?.main_info||d,c=d?.composition;
-  if(!m||!idOk(m.id)||typeof m.name!=='string'||!m.name||m.adult===true||num(m.price)===null)return null;
+  if(!m||!idOk(m.id)||typeof m.name!=='string'||!m.name||m.adult===true||m.restricted===true||num(m.price)===null)return null;
   const x=base('bk',restaurant,m.id,m.name,money(m.price));
   if(c){x.weight=num(c.unit?.amount);x.kcal=num(c.kcals?.amount);x.protein=num(c.proteins?.amount);x.fat=num(c.fats?.amount);x.carbs=num(c.carbs?.amount);x.description=c.description||'';}
   if(c?.unit?.name==='мл')x.volumeMl=x.weight;
-  x.liveImagePath=m.image?.name||null;
+  x.liveImagePath=m.image?.name||null;x.photo=bkPhoto(x.liveImagePath);
   return x;
  }
  function bkCategoryPositions(result){
@@ -36,10 +37,10 @@ const LiveMenus=(()=>{
  }
  function bkCoupon(c,restaurant,kind='coupon'){
   const m=c?.main_info||c;
-  if(!m||!idOk(m.id)||typeof m.name!=='string'||num(m.price)===null||m.adult===true)return null;
+  if(!m||!idOk(m.id)||typeof m.name!=='string'||num(m.price)===null||m.adult===true||m.restricted===true)return null;
   const x=base('bk',restaurant,m.id,m.name,money(m.price),true);
   x.id=idFor('bk',restaurant,kind,m.id);x.liveCoupon=kind==='coupon';
-  x.liveImagePath=m.image?.name||null;
+  x.liveImagePath=m.image?.name||null;x.photo=bkPhoto(x.liveImagePath);
   x.liveValidTill=c.valid_till||null;
   const parts=[],options=[];
   let exact=true,price=num(m.price),hasSlotPrice=false;
@@ -65,9 +66,25 @@ const LiveMenus=(()=>{
   else {
    const d=bkDish(c,restaurant);
    if(d)for(const k of fields)x[k]=d[k];
+   x.liveUnverified=true;
   }
   if(x.price===null||x.price<=0)x.liveUnverified=true;
   return x;
+ }
+ // A combo slot is sold at a discounted price. Only copy its nutrition
+ // into an already-known standalone dish, never copy the slot's selling price.
+ function applyBkComboDetail(products,combos,detail,restaurant,kind){
+  const item=bkCoupon(detail,restaurant,kind);if(!item)throw Error('Нет состава');
+  combos.set(item.id,item);
+  for(const slot of list(detail.slots))for(const d of list(slot.dishes)){
+   const component=bkDish(d,restaurant),old=component&&products.get(component.id);
+   if(!old)continue;
+   const update={...old};
+   for(const k of fields)if(update[k]==null&&component[k]!=null)update[k]=component[k];
+   if(!update.description&&component.description)update.description=component.description;
+   products.set(old.id,update);
+  }
+  return item;
  }
  function bkMenu(raw,restaurant){
   const root=typeof raw==='string'?JSON.parse(raw):raw;
@@ -76,6 +93,8 @@ const LiveMenus=(()=>{
   const positions=bkCategoryPositions(result),products=new Map(),combos=new Map(),groups=new Set(),coupons=new Set();
   const byType=t=>new Set(positions.filter(p=>p.type===t).map(p=>p.id));
   const dishIds=byType('dish'),comboIds=byType('combo'),groupIds=byType('group'),couponIds=byType('general_coupon');
+  const comboDetails=new Set();
+  for(const g of list(result.groups))if(groupIds.has(String(g.main_info?.id)))for(const id of list(g.included_dishes))if(idOk(id))dishIds.add(String(id));
   let priceKey='';
   walk(root,o=>{if(typeof o.prices_key==='string'&&/^[a-zA-Z0-9_-]{1,150}$/.test(o.prices_key))priceKey=o.prices_key;});
   // Only catalog-level dishes/groups and coupons, never recursively import slot-only prices.
@@ -83,12 +102,12 @@ const LiveMenus=(()=>{
    if(!o||typeof o!=='object')return;
    if(Array.isArray(o)){for(const p of o)scan(p);return;}
    const m=o.main_info||o, id=String(m.id??'');
-   if(idOk(id)&&dishIds.has(id)&&!Array.isArray(o.dishes)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
+   if(idOk(id)&&dishIds.has(id)&&(!m.type||m.type==='dish')&&!Array.isArray(o.dishes)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
     const d=bkDish(o,restaurant);if(d)products.set(d.id,d);return;
    }
-   if(idOk(id)&&couponIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
-   if(idOk(id)&&comboIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant,'combo');if(c)combos.set(c.id,c);return;}
-   if(idOk(id)&&groupIds.has(id)&&Array.isArray(o.dishes)){
+   if(idOk(id)&&couponIds.has(id)&&(!m.type||m.type==='general_coupon')&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
+   if(idOk(id)&&comboIds.has(id)&&(!m.type||m.type==='combo')&&o.main_info){const c=bkCoupon(o,restaurant,'combo');if(c)combos.set(c.id,c);if(!o.slots?.length)comboDetails.add(id);return;}
+   if(idOk(id)&&groupIds.has(id)&&(!m.type||m.type==='group')&&Array.isArray(o.dishes)){
     for(const entry of o.dishes){const d=bkDish(entry,restaurant);if(d)products.set(d.id,d);}
     if(!o.dishes.length||o.dishes.some(d=>!d.composition))groups.add(id);return;
    }
@@ -97,14 +116,14 @@ const LiveMenus=(()=>{
   scan(result);
   for(const id of groupIds)groups.add(id);
   for(const id of couponIds)coupons.add(id);
-  return {products,combos,groups:[...groups],coupons:[...coupons],priceKey,positions};
+  return {products,combos,groups:[...groups],coupons:[...coupons],comboDetails:[...comboDetails],priceKey,positions};
  }
  async function burgerKing(request,restaurant,progress=()=>{}){
   const m=bkMenu(await request('bk-menu',restaurant),restaurant);
   let failed=0;
-  if((m.groups.length||m.coupons.length)&&!m.priceKey)failed+=m.groups.length+m.coupons.length;
+  if((m.groups.length||m.coupons.length||m.comboDetails.length)&&!m.priceKey)failed+=m.groups.length+m.coupons.length+m.comboDetails.length;
   else {
-   const todo=[...m.groups.map(id=>['bk-group',id]),...m.coupons.map(id=>['bk-coupon',id])];
+   const todo=[...m.groups.map(id=>['bk-group',id]),...m.coupons.map(id=>['bk-coupon',id]),...m.comboDetails.map(id=>['bk-combo',id])];
    for(let i=0;i<todo.length;i++){
     const [op,id]=todo[i];progress(i+1,todo.length);
     try{
@@ -113,7 +132,9 @@ const LiveMenus=(()=>{
       if(!Array.isArray(r?.group?.dishes))throw Error('Нет группы');
       for(const d of r.group.dishes){const item=bkDish(d,restaurant);if(item)m.products.set(item.id,item);}
      }else{
-      const item=bkCoupon(r?.general_coupon,restaurant);if(!item)throw Error('Нет купона');m.combos.set(item.id,item);
+      const detail=op==='bk-combo'?r?.combo:r?.general_coupon;
+      if(!detail)throw Error('Нет состава');
+      applyBkComboDetail(m.products,m.combos,detail,restaurant,op==='bk-combo'?'combo':'coupon');
      }
     }catch(e){failed++;if(/HTTP (401|403|429)/.test(String(e.message))){failed+=todo.length-i-1;break;}}
    }
@@ -368,7 +389,7 @@ const LiveMenus=(()=>{
    if(!body||typeof body.text!=='string'||body.text.length>8000000)continue;
    let raw=body.text;
    if(body.encoding==='base64'){try{raw=new TextDecoder().decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));}catch(e){continue;}}
-   if(url.hostname==='orderapp.burgerkingrus.ru'&&e.request.method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon))?$/.test(url.pathname)){
+   if(url.hostname==='orderapp.burgerkingrus.ru'&&e.request.method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon|combo))?$/.test(url.pathname)){
     let params;try{params=JSON.parse(e.request.postData?.text||'').params;}catch(err){continue;}
     if(String(params?.restaurant_id)!==String(restaurants.bk)||params.type!=='stay')continue;
     const at=stamp(e);bkAt=recent(bkAt,at);
@@ -377,8 +398,9 @@ const LiveMenus=(()=>{
      // Some developer tools truncate long responses; recover complete dish objects only.
      const dishes=response?.group?.dishes||capturedObjects(raw,'dishes');
      for(const d of dishes){const p=bkDish(d,restaurants.bk);if(p&&d.composition)bkProducts.set(p.id,p);}
-    }else if(url.pathname.endsWith('/general_coupon')){
-     if(response?.general_coupon){const p=bkCoupon(response.general_coupon,restaurants.bk);if(p)bkCombos.set(p.id,p);}
+    }else if(url.pathname.endsWith('/general_coupon')||url.pathname.endsWith('/combo')){
+     const kind=url.pathname.endsWith('/combo')?'combo':'coupon',detail=kind==='combo'?response?.combo:response?.general_coupon;
+     if(detail)try{applyBkComboDetail(bkProducts,bkCombos,detail,restaurants.bk,kind);}catch(err){}
     }else if(response){
      try{const parsed=bkMenu(response,restaurants.bk);for(const [id,p] of parsed.products)bkProducts.set(id,p);for(const [id,p] of parsed.combos)bkCombos.set(id,p);}catch(err){}
     }

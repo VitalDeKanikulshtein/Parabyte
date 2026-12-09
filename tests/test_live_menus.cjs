@@ -81,6 +81,29 @@ async function run(){
  assert.equal(capDailyFoodBudget({maxDailyFood:200,history:[{type:'food',price:140,dateKey:'2026-12-09'},{type:'travel',price:35,dateKey:'2026-12-09'}]},'2026-12-09',500),60);
  assert.equal(capDailyFoodBudget({maxDailyFood:null},'2026-12-09',500),500);
  assert.equal(capDailyFoodBudget({maxDailyFood:0},'2026-12-09',500),0);
+ // Guest catalog shape: group membership is a list of IDs, not dish objects.
+ const guest={result:{categories:[{menu_positions:[{id:3,type:'group'},{id:3761,type:'combo'}]}],
+  groups:[{main_info:{id:3,name:'Кинг Фри',price:11999,type:'group'},included_dishes:[103]}],
+  dishes:[{main_info:{id:103,name:nuggets.main_info.name,price:19999,type:'dish',image:{name:'catalog/images/dishes/7b8b6567d08ccdb79d74e3940919dc91.png'}}}],
+  combos:[{main_info:{id:3761,name:'Перекусить комбо Малое',price:38999,type:'combo'}}],keys:{prices_key:'guest-test'}}};
+ const realCombo={main_info:{id:3761,name:'Перекусить комбо Малое',price:0},slots:[{min_limit:1,max_limit:1,dishes:[{...nuggets,upsale:false}]}]};
+ const parsedGuest=L.bkMenu(guest,'296');
+ assert.equal(parsedGuest.products.size,1);
+ assert.equal(parsedGuest.products.get(nuggets.main_info.id.toString())===undefined,true);
+ assert.equal([...parsedGuest.products.values()][0].price,199.99);
+ assert.equal(parsedGuest.comboDetails[0],'3761');
+ const guestHar={log:{entries:[e(base,'POST',JSON.stringify(guest),{restaurant_id:296,type:'stay'}),e(base+'/combo','POST',JSON.stringify({result:{combo:realCombo}}),{restaurant_id:296,type:'stay'})]}};
+ const recovered=L.fromHar(guestHar,{bk:'296',rs:''}).bk;
+ assert.equal(recovered.products[0].price,199.99);assert.equal(recovered.products[0].kcal,360);
+ assert.equal(recovered.combos[0].price,99.99);
+ assert.equal(recovered.products[0].photo,'https://orderapp-app-static.burgerkingrus.ru/x256/catalog/images/dishes/7b8b6567d08ccdb79d74e3940919dc91.png');
+ const guestLive=await L.burgerKing(async(op)=>{
+  if(op==='bk-menu')return JSON.stringify(guest);
+  if(op==='bk-group')return JSON.stringify({result:{group:{dishes:[{...nuggets,main_info:{...nuggets.main_info,price:19999}}]}}});
+  if(op==='bk-combo')return JSON.stringify({result:{combo:realCombo}});
+  throw Error('unexpected '+op);
+ },'296');
+ assert.equal(guestLive.combos[0].price,99.99);assert.equal(guestLive.products[0].price,199.99);
  const manual={id:'manual',name:'Ручной бургер',chain:'Бургер Кинг'};
  const edited={...parsed,livePinned:true};
  const manualCombo={id:'personal-combo',partIds:[parsed.id+'@300',manual.id]};

@@ -29,7 +29,7 @@ final class RestaurantMenuTransport {
 
     String request(String op, String restaurant, String id, String key) throws Exception {
         numeric(restaurant);
-        if ("bk-menu".equals(op) || "bk-group".equals(op) || "bk-coupon".equals(op)) {
+        if ("bk-menu".equals(op) || "bk-group".equals(op) || "bk-coupon".equals(op) || "bk-combo".equals(op)) {
             JSONObject params = new JSONObject().put("restaurant_id", Long.parseLong(restaurant))
                     .put("type", "stay").put("source", "web");
             String suffix = "";
@@ -37,7 +37,7 @@ final class RestaurantMenuTransport {
                 params.put("keys", JSONObject.NULL);
             } else {
                 if (key == null || !key.matches("[a-zA-Z0-9_-]{1,150}")) throw new IllegalArgumentException("Не получен ключ цен");
-                suffix = "bk-group".equals(op) ? "/group" : "/general_coupon";
+                suffix = "bk-group".equals(op) ? "/group" : "bk-combo".equals(op) ? "/combo" : "/general_coupon";
                 params.put("id", Long.parseLong(numeric(id))).put("keys", new JSONObject().put("prices_key", key));
             }
             return http(BK + suffix, new JSONObject().put("params",params).toString(), false, false);
@@ -86,7 +86,7 @@ final class RestaurantMenuTransport {
             c.setReadTimeout(18000);
             c.setRequestMethod(body == null ? "GET" : "POST");
             c.setRequestProperty("Accept-Language",rostics?"ru-RU,ru;q=0.9":"ru");
-            c.setRequestProperty("User-Agent","Parabyte/1.1.3 Android");
+            c.setRequestProperty("User-Agent","Parabyte/1.1.4 Android");
             c.setRequestProperty("Accept", rostics ? (select?"text/x-component":"text/html,application/xhtml+xml") : "application/json");
             if (rostics) {
                 if (select) {

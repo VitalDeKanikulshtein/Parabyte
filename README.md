@@ -6,7 +6,7 @@
 
 **[Скачать APK](https://github.com/VitalDeKanikulshtein/Parabyte/releases/latest)** · [Все версии](https://github.com/VitalDeKanikulshtein/Parabyte/releases)
 
-Android 8.0 и выше · Версия 1.1.3
+Android 8.0 и выше · Версия 1.1.4
 
 ## Возможности
 

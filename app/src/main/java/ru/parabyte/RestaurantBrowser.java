@@ -144,7 +144,7 @@ final class RestaurantBrowser {
         JSONObject clean=new JSONObject().put("url","https://"+host+path).put("method",method);
         if("bk".equals(source)){
             if(!"orderapp.burgerkingrus.ru".equals(host)||!"POST".equals(method)||
-               !path.matches("/gateway/menu-composition/api/v7/menu(/(group|general_coupon))?"))return null;
+               !path.matches("/gateway/menu-composition/api/v7/menu(/(group|general_coupon|combo))?"))return null;
             JSONObject p=new JSONObject(input.getJSONObject("postData").getString("text")).getJSONObject("params");
             if(!restaurant.equals(p.optString("restaurant_id"))||!"stay".equals(p.optString("type")))return null;
             clean.put("postData",new JSONObject().put("text",new JSONObject().put("params",new JSONObject().put("restaurant_id",restaurant).put("type","stay")).toString()));
