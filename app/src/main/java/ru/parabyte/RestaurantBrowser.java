@@ -73,7 +73,7 @@ final class RestaurantBrowser {
             int pad=(int)(10*activity.getResources().getDisplayMetrics().density);
             status=new TextView(activity);
             status.setPadding(pad,pad,pad,pad);
-            status.setText("Выбери ресторан ID "+restaurant+" на официальном сайте. Открой меню, акции и карточки блюд. Не оформляй заказы. Вход в аккаунт не требуется для просмотра общедоступных страниц.");
+            status.setText("Выбери ресторан ID "+restaurant+" на официальном сайте. Открой меню, акции и карточки блюд. Не оформляй заказы. Используй общедоступные страницы, не вводи платёжные данные и не входи в аккаунт.");
             layout.addView(status);
             LinearLayout controls=new LinearLayout(activity);
             Button back=new Button(activity);back.setText("Назад");
@@ -112,7 +112,7 @@ final class RestaurantBrowser {
             close.setOnClickListener(v->dialog.dismiss());
             importButton.setOnClickListener(v->{
                 try {
-                    String json=new JSONObject().put("log",new JSONObject().put("entries",entries)).toString();
+                    String json=new JSONObject().put("log",new JSONObject().put("browserCapture",true).put("entries",entries)).toString();
                     dialog.dismiss();result.onImport(source,restaurant,json);
                 }catch(Exception e){Toast.makeText(activity,"Не удалось подготовить меню",Toast.LENGTH_LONG).show();}
             });
