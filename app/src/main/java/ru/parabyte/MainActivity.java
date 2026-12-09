@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
             menuIo.submit(() -> {
                 try {
                     String result = menuTransport.request(operation, restaurant, id, key);
-                    send(requestId, new JSONObject().put("text", result).toString(), null);
+                    sendMenu(requestId, result);
                 } catch (Exception error) {
                     send(requestId, null, "Не удалось получить меню: " + error.getMessage());
                 }
@@ -262,6 +262,27 @@ public final class MainActivity extends Activity {
                 return output.toString("UTF-8");
             }
         } finally { connection.disconnect(); }
+    }
+
+    // Large menus exceed the WebView/Binder message budget if quoted in one call.
+    private void sendMenu(String requestId, String text) {
+        runOnUiThread(() -> {
+            if (webView == null) return;
+            if (text.isEmpty()) {
+                webView.evaluateJavascript("window.__parabyteMenuChunk(" + JSONObject.quote(requestId) + ",\"\" ,true);", null);
+                return;
+            }
+            int start = 0;
+            while (start < text.length()) {
+                int end = Math.min(start + 24000, text.length());
+                if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+                String part = text.substring(start, end);
+                String js = "window.__parabyteMenuChunk(" + JSONObject.quote(requestId) + "," +
+                        JSONObject.quote(part) + "," + (end == text.length()) + ");";
+                webView.evaluateJavascript(js, null);
+                start = end;
+            }
+        });
     }
 
     private void send(String requestId, String json, String error) {
