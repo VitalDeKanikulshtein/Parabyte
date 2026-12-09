@@ -1,0 +1,277 @@
+'use strict';
+// Public catalog readers. The transport is injected so parsers can be tested offline.
+const LiveMenus=(()=>{
+ const CHAINS={bk:'Бургер Кинг',rs:'Ростикс'};
+ const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+ const money=v=>num(v)===null?null:Math.round(Number(v))/100;
+ const rounded=v=>Math.round(v*100)/100;
+ const idOk=v=>/^\d{1,12}$/.test(String(v));
+ const idFor=(source,restaurant,kind,id)=>'live_'+source+'_'+restaurant+'_'+kind+'_'+id;
+ const list=x=>Array.isArray(x)?x:x&&typeof x==='object'?Object.values(x):[];
+ const walk=(x,fn)=>{if(!x||typeof x!=='object')return;fn(x);for(const v of Object.values(x))walk(v,fn);};
+ const kindOf=name=>/бургер|воппер|сэндвич|ангус|ростмастер|шеф|маэстро|лонг|стейкхаус/i.test(name)?'main':/ролл|твистер/i.test(name)?'rolls':/картоф|луков|фри|снэк|соус|приправа/i.test(name)?'side':/наггет|крыл|стрипс|байт|куриные/i.test(name)?'protein':/кола|напит|сок|лимонад|фрустайл|вода|эвервесс|чай|кофе|милкшейк/i.test(name)?'drink':/морожен|рожок|пирож|десерт|печенье/i.test(name)?'dessert':'main';
+ const category={main:'Бургеры',side:'Закуски',protein:'Курица',drink:'Напитки',dessert:'Десерты',rolls:'Роллы',combo:'Комбо'};
+ const photo=v=>typeof v==='string'&&/^https:\/\/s82079\.cdn\.ngenix\.net\/imo\/[A-Za-z0-9_./=%-]+$/.test(v)&&v.length<1000?v:null;
+ const base=(source,restaurant,id,name,price,combo=false)=>{
+  const mealType=combo?'combo':kindOf(name);
+  return {id:idFor(source,restaurant,combo?'combo':'dish',id),name:String(name).slice(0,140),chain:CHAINS[source],category:category[mealType],mealType,custom:true,combo,price,weight:null,kcal:null,protein:null,fat:null,carbs:null,liveSource:source,liveRestaurant:String(restaurant),liveId:String(id)};
+ };
+ const fields=['weight','kcal','protein','fat','carbs'];
+ const sum=(target,items)=>{for(const k of fields)target[k]=items.length&&items.every(x=>num(x[k])!==null)?rounded(items.reduce((s,x)=>s+Number(x[k]),0)):null;};
+ function bkDish(d,restaurant){
+  const m=d?.main_info||d,c=d?.composition;
+  if(!m||!idOk(m.id)||typeof m.name!=='string'||!m.name||m.adult===true||num(m.price)===null)return null;
+  const x=base('bk',restaurant,m.id,m.name,money(m.price));
+  if(c){x.weight=num(c.unit?.amount);x.kcal=num(c.kcals?.amount);x.protein=num(c.proteins?.amount);x.fat=num(c.fats?.amount);x.carbs=num(c.carbs?.amount);x.description=c.description||'';}
+  if(c?.unit?.name==='мл')x.volumeMl=x.weight;
+  x.liveImagePath=m.image?.name||null;
+  return x;
+ }
+ function bkCategoryPositions(result){
+  const found=new Map();
+  for(const cat of list(result.categories)){
+   walk(cat,x=>{if(idOk(x.id)&&['dish','group','combo','general_coupon'].includes(x.type))found.set(x.type+':'+x.id,{id:String(x.id),type:x.type});});
+  }
+  return [...found.values()];
+ }
+ function bkCoupon(c,restaurant,kind='coupon'){
+  const m=c?.main_info||c;
+  if(!m||!idOk(m.id)||typeof m.name!=='string'||num(m.price)===null||m.adult===true)return null;
+  const x=base('bk',restaurant,m.id,m.name,money(m.price),true);
+  x.id=idFor('bk',restaurant,kind,m.id);x.liveCoupon=kind==='coupon';
+  x.liveImagePath=m.image?.name||null;
+  x.liveValidTill=c.valid_till||null;
+  const parts=[],options=[];
+  let exact=true,price=num(m.price);
+  for(const slot of list(c.slots)){
+   const min=num(slot.min_limit),max=num(slot.max_limit);
+   if(min===0)continue;
+   if(min!==1||max!==1){exact=false;continue;}
+   const choices=list(slot.dishes).map(d=>({d,item:bkDish(d,restaurant)})).filter(o=>o.item&&num(o.d.main_info?.price)!==null);
+   if(!choices.length){exact=false;continue;}
+   // The coupon response carries actual per-slot prices. Do not treat upsale_price
+   // as an additional charge on top of main_info.price.
+   const chosen=choices.find(o=>o.d.preselected===true)||choices.find(o=>o.d.upsale===false)||choices[0];
+   price+=Number(chosen.d.main_info.price);parts.push(chosen.item);
+   options.push({name:chosen.item.name,choices:choices.map(o=>({name:o.item.name,delta:rounded((Number(o.d.main_info.price)-Number(chosen.d.main_info.price))/100)}))});
+  }
+  if(parts.length&&exact){
+   x.price=money(price);x.parts=parts.map(p=>p.name);sum(x,parts);x.liveOptions=options;
+  }else if(list(c.slots).length){x.price=num(m.price)>0?money(m.price):null;x.liveUnverified=true;}
+  else {
+   const d=bkDish(c,restaurant);
+   if(d)for(const k of fields)x[k]=d[k];
+  }
+  if(x.price===null||x.price<=0)x.liveUnverified=true;
+  return x;
+ }
+ function bkMenu(raw,restaurant){
+  const result=typeof raw==='string'?JSON.parse(raw).result:raw.result||raw;
+  if(!result||!Array.isArray(result.categories))throw Error('Не получен каталог Бургер Кинга');
+  const positions=bkCategoryPositions(result),products=new Map(),combos=new Map(),groups=new Set(),coupons=new Set();
+  const byType=t=>new Set(positions.filter(p=>p.type===t).map(p=>p.id));
+  const dishIds=byType('dish'),comboIds=byType('combo'),groupIds=byType('group'),couponIds=byType('general_coupon');
+  let priceKey='';
+  walk(result,o=>{if(typeof o.prices_key==='string'&&/^[a-zA-Z0-9_-]{1,150}$/.test(o.prices_key))priceKey=o.prices_key;});
+  // Only catalog-level dishes/groups and coupons, never recursively import slot-only prices.
+  const scan=(o)=>{
+   if(!o||typeof o!=='object')return;
+   if(Array.isArray(o)){for(const p of o)scan(p);return;}
+   const m=o.main_info||o, id=String(m.id??'');
+   if(idOk(id)&&dishIds.has(id)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
+    const d=bkDish(o,restaurant);if(d)products.set(d.id,d);return;
+   }
+   if(idOk(id)&&couponIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
+   if(idOk(id)&&comboIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant,'combo');if(c)combos.set(c.id,c);return;}
+   if(idOk(id)&&groupIds.has(id)&&Array.isArray(o.dishes)){
+    for(const entry of o.dishes){const d=bkDish(entry,restaurant);if(d)products.set(d.id,d);}
+    if(!o.dishes.length||o.dishes.some(d=>!d.composition))groups.add(id);return;
+   }
+   for(const [k,v] of Object.entries(o))if(!['categories','combo_roulette','slots','components','personal_coupons','badges'].includes(k))scan(v);
+  };
+  scan(result);
+  for(const id of groupIds)groups.add(id);
+  for(const id of couponIds)coupons.add(id);
+  return {products,combos,groups:[...groups],coupons:[...coupons],priceKey,positions};
+ }
+ async function burgerKing(request,restaurant,progress=()=>{}){
+  const m=bkMenu(await request('bk-menu',restaurant),restaurant);
+  let failed=0;
+  if((m.groups.length||m.coupons.length)&&!m.priceKey)failed+=m.groups.length+m.coupons.length;
+  else {
+   const todo=[...m.groups.map(id=>['bk-group',id]),...m.coupons.map(id=>['bk-coupon',id])];
+   for(let i=0;i<todo.length;i++){
+    const [op,id]=todo[i];progress(i+1,todo.length);
+    try{
+     const r=JSON.parse(await request(op,restaurant,id,m.priceKey)).result;
+     if(op==='bk-group'){
+      if(!Array.isArray(r?.group?.dishes))throw Error('Нет группы');
+      for(const d of r.group.dishes){const item=bkDish(d,restaurant);if(item)m.products.set(item.id,item);}
+     }else{
+      const item=bkCoupon(r?.general_coupon,restaurant);if(!item)throw Error('Нет купона');m.combos.set(item.id,item);
+     }
+    }catch(e){failed++;}
+   }
+  }
+  if(!m.products.size&&!m.combos.size)throw Error('Меню не содержит доступных позиций');
+  return {products:[...m.products.values()],combos:[...m.combos.values()],partial:failed>0,failed};
+ }
+ // Decode JSON rows from React Flight responses. For HTML, decode inline Next
+ // chunks as JSON strings; never evaluate remote JavaScript.
+ function flight(text){
+  let raw=String(text||'');
+  if(/^\s*</.test(raw)){
+   const chunks=[];
+   const re=/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+   for(const match of raw.matchAll(re))try{chunks.push(JSON.parse(match[1]));}catch(e){}
+   raw=chunks.join('');
+  }
+  const rows=new Map();
+  for(const line of raw.split(/\r?\n/)){
+   const m=/^([0-9a-f]+):(.*)$/i.exec(line);
+   if(!m)continue;
+   try{rows.set(m[1],JSON.parse(m[2]));}catch(e){}
+  }
+  return rows;
+ }
+ function eachFlight(rows,fn){for(const node of rows.values())walk(node,fn);}
+ function storeIds(rows){
+  const ids=new Set();
+  eachFlight(rows,o=>{if(idOk(o.currentStoreId))ids.add(String(o.currentStoreId));});
+  return ids;
+ }
+ function rsListing(rows,coupons=false){
+  const found=new Map();
+  const add=(o,coupon=false)=>{
+   if(!o||!idOk(o.id)||typeof o.name!=='string'||!o.name||num(o.priceMinor)===null)return;
+   if(o.salesChannels?.length&&!o.salesChannels.some(s=>s==='mobile_instore'||s==='kiosk_instore'))return;
+   const prev=found.get(String(o.id));found.set(String(o.id),{...prev,...o,coupon:coupon||prev?.coupon||false});
+  };
+  eachFlight(rows,o=>{
+   if(coupons){for(const c of list(o.mobileCoupons))add(c,true);for(const c of list(o.kioskCoupons))add(c,true);}
+   else if(!Array.isArray(o)&&o.rkeeperCode!=null)add(o);
+  });
+  // Some releases render catalog cards as React elements rather than DTOs.
+  if(!coupons)eachFlight(rows,o=>{
+   const m=typeof o.href==='string'&&/^\/product\/(\d{1,12})$/.exec(o.href);
+   if(m&&!found.has(m[1]))found.set(m[1],{id:m[1]});
+  });
+  return found;
+ }
+ function rsBase(record,restaurant,detailRows){
+  const id=String(record.id),schemas=[];
+  if(detailRows)eachFlight(detailRows,o=>{
+   if(o.dangerouslySetInnerHTML?.__html)try{const s=JSON.parse(o.dangerouslySetInnerHTML.__html);if(s['@type']==='Product'&&String(s.sku)===id)schemas.push(s);}catch(e){}
+  });
+  const s=schemas[0],name=s?.name||record.name;
+  if(!name)return null;
+  const combo=record.type==='combo'||record.coupon===true;
+  const price=num(s?.offers?.price)??money(record.priceMinor);
+  const x=base('rs',restaurant,id,name,price,combo);
+  x.liveCoupon=!!record.coupon;x.liveOldPrice=money(record.oldPriceMinor);
+  x.photo=photo(s?.image?.[0])||photo(record.imageUrl);
+  x.livePriceFrom=record.pricePrefix==='from';x.liveUnverified=x.livePriceFrom||price===null;
+  x.description=record.specification||'';
+  if(record.rkeeperCode)x.liveCouponCode=String(record.rkeeperCode);
+  if(!detailRows)return x;
+  if(!combo){
+   let data=null;
+   eachFlight(detailRows,o=>{
+    if(o.nutrition&&o.weight&&num(o.weight.value)!==null&&
+       (String(o.id||id)===id)&&!data)data=o;
+   });
+   if(data){
+    const w=num(data.weight.value),n=data.nutrition;
+    if(['gr','g','ml'].includes(data.weight.unit)){
+     x.weight=w;if(data.weight.unit==='ml')x.volumeMl=w;
+     for(const [to,from] of [['kcal','calories'],['protein','proteins'],['fat','fats'],['carbs','carbohydrates']])
+      x[to]=num(n[from])===null?null:rounded(Number(n[from])*w/100);
+    }
+    if(typeof data.ingredients==='string')x.description=data.ingredients;
+   }
+  }else{
+   // Section links expose choices, but not verified replacement surcharges.
+   // Preserve the choice lists; never assume that the first option costs the advertised price.
+   const groups=[];
+   const resolve=(node,seen=new Set())=>{
+    if(typeof node==='string'&&/^\$L[0-9a-f]+$/i.test(node)){
+     const key=node.slice(2);if(seen.has(key))return null;seen.add(key);return resolve(detailRows.get(key),seen);
+    }
+    if(Array.isArray(node))return node.map(n=>resolve(n,seen));
+    if(node&&typeof node==='object')return Object.fromEntries(Object.entries(node).map(([k,v])=>[k,resolve(v,seen)]));
+    return node;
+   };
+   eachFlight(detailRows,o=>{
+    if(!Array.isArray(o)||o[0]!=='$'||o[1]!=='section'||!idOk(o[2]))return;
+    const node=resolve(o),choices=new Map();let label='';
+    walk(node,v=>{
+     if(Array.isArray(v)&&v[1]==='h2'&&typeof v[3]?.children==='string')label=v[3].children;
+     const m=typeof v.href==='string'&&/^\/product\/(\d{1,12})$/.exec(v.href);
+     if(m){let title='';walk(v.children,p=>{if(typeof p.alt==='string'&&!title)title=p.alt;});choices.set(m[1],{id:m[1],name:title||m[1],delta:null});}
+    });
+    if(label&&choices.size&&!groups.some(g=>g.id===String(o[2])))groups.push({id:String(o[2]),name:label,choices:[...choices.values()]});
+   });
+   if(groups.length)x.liveOptions=groups;
+   x.liveUnverified=true;
+  }
+  return x;
+ }
+ async function rostics(request,restaurant,progress=()=>{}){
+  const selected=flight(await request('rs-select',restaurant));
+  const selectedIds=storeIds(selected);
+  if(!selectedIds.has(String(restaurant)))throw Error('Ростикс не подтвердил выбранный ресторан (возможно, изменился сайт)');
+  const menu=flight(await request('rs-menu',restaurant));
+  const stores=storeIds(menu);
+  if(!stores.has(String(restaurant))||[...stores].some(id=>id!==String(restaurant)))throw Error('Ростикс не подтвердил ресторан в меню; цены другого ресторана не сохранены');
+  const records=rsListing(menu);
+  for(const [id,rec] of rsListing(selected))if(!records.has(id))records.set(id,rec);
+  if(!records.size)throw Error('Не найдены товары в меню Ростикса');
+  let failed=0,promos=[];
+  try{
+   const coupons=flight(await request('rs-coupons',restaurant));
+   if([...storeIds(coupons)].some(id=>id!==String(restaurant)))throw Error('Другой ресторан');
+   const entries=rsListing(coupons,true);if(!entries.size)throw Error('Не найден список купонов');
+   for(const [id,x] of entries)records.set(id,{...records.get(id),...x});
+  }catch(e){failed++;}
+  try{
+   const p=flight(await request('rs-promo',restaurant));
+   if([...storeIds(p)].some(id=>id!==String(restaurant)))throw Error('Другой ресторан');
+   const labels=new Set();
+   eachFlight(p,o=>{if(typeof o.href==='string'&&/^\/promo\/[a-z0-9_-]+$/i.test(o.href))labels.add(o.href);});
+   promos=[...labels];
+  }catch(e){failed++;}
+  const products=[],combos=[],ordered=[...records.values()].sort((a,b)=>Number(!!b.coupon)-Number(!!a.coupon));
+  for(let i=0;i<ordered.length;i++){
+   const rec=ordered[i];progress(i+1,ordered.length);
+   let detail=null;
+   try{
+    detail=flight(await request('rs-product',restaurant,rec.id));
+    if(!detail.size||[...storeIds(detail)].some(id=>id!==String(restaurant)))throw Error('Не получена карточка');
+   }catch(e){failed++;}
+   const x=rsBase(rec,restaurant,detail);
+   if(x){if(x.combo)combos.push(x);else products.push(x);}else failed++;
+  }
+  if(!products.length&&!combos.length)throw Error('Не получены позиции Ростикса');
+  return {products,combos,promos,partial:failed>0,failed};
+ }
+ // The catalog has its own stable IDs. Manual entries and locally edited imports
+ // are preserved; never erase previous values when the new response is incomplete.
+ function merge(current,incoming,source,restaurant,partial,hidden=[]){
+  const denied=new Set(hidden),fresh=new Map(incoming.filter(x=>!denied.has(x.id)).map(x=>[x.id,x]));
+  const result=[];
+  for(const old of current){
+   if(old.liveSource!==source){result.push(old);continue;}
+   const next=fresh.get(old.id);
+   if(next){
+    const improved={...old,...next,createdAt:old.createdAt||next.createdAt};
+    if(partial)for(const k of [...fields,'photo','price'])if(next[k]==null&&old[k]!=null)improved[k]=old[k];
+    result.push(old.livePinned?{...old,liveUnavailable:false}:improved);
+    fresh.delete(old.id);
+   }else if(old.livePinned)result.push(old);
+   else result.push({...old,liveUnavailable:partial?!!old.liveUnavailable:true});
+  }
+  return [...result,...fresh.values()];
+ }
+ return {burgerKing,rostics,bkMenu,bkCoupon,bkDish,flight,rsListing,rsBase,storeIds,merge,idFor,photo};
+})();
+if(typeof module!=='undefined')module.exports=LiveMenus;
