@@ -61,6 +61,26 @@ async function run(){
  assert.equal(L.merge([], [updated], 'bk','296',false,[updated.id]).length,0);
  assert.equal(L.photo('https://evil.example/x.png'),null);
  assert.equal(L.photo('https://s82079.cdn.ngenix.net/imo/transform/profile=web0common0product0card/a-b'), 'https://s82079.cdn.ngenix.net/imo/transform/profile=web0common0product0card/a-b');
- console.log('OK: guest menu parsing, price units, coupon swaps, RSC, restaurant checks, cache and user edits');
+ const e=(url,method,raw,params)=>({startedDateTime:'2026-12-09T04:30:00Z',request:{url,method,postData:params?{text:JSON.stringify({params})}:undefined,headers:[{name:'Authorization',value:'must-not-be-copied'}]},response:{status:200,content:{text:raw}}});
+ const base='https://orderapp.burgerkingrus.ru/gateway/menu-composition/api/v7/menu';
+ const har={log:{entries:[
+  e(base+'/group','POST','{"result":{"group":{"dishes":['+JSON.stringify(angus)+',{"main_info":', {restaurant_id:296,type:'stay'}),
+  e(base+'/general_coupon','POST',JSON.stringify({result:{general_coupon:coupon}}),{restaurant_id:296,type:'stay'}),
+  e(base+'/group','POST',JSON.stringify({result:{group:{dishes:[bigger]}}}),{restaurant_id:999,type:'stay'}),
+  e('https://rostics.ru/','GET',menu),
+  e('https://rostics.ru/coupons','GET',coupons),
+  e('https://rostics.ru/product/1727535','GET',detail)
+ ]}};
+ const imported=L.fromHar(har,{bk:'296',rs:'74015173'});
+ assert.equal(imported.bk.products.length,1);assert.equal(imported.bk.products[0].price,629.99);
+ assert.equal(imported.bk.combos.length,1);assert.equal(imported.rs.products[0].price,149);
+ assert.equal(imported.rs.combos[0].price,287);assert.equal(imported.bk.capturedAt,'2026-12-09T04:30:00.000Z');
+ assert.equal(JSON.stringify(imported).includes('must-not-be-copied'),false);
+ const {capDailyFoodBudget}=require('../app/src/main/assets/core.js');
+ assert.equal(capDailyFoodBudget({maxDailyFood:200,history:[]},'2026-12-09',500),200);
+ assert.equal(capDailyFoodBudget({maxDailyFood:200,history:[{type:'food',price:140,dateKey:'2026-12-09'},{type:'travel',price:35,dateKey:'2026-12-09'}]},'2026-12-09',500),60);
+ assert.equal(capDailyFoodBudget({maxDailyFood:null},'2026-12-09',500),500);
+ assert.equal(capDailyFoodBudget({maxDailyFood:0},'2026-12-09',500),0);
+ console.log('OK: live menu parsing, local HAR fallback, price units, coupon swaps, RSC, restaurant checks, cache, user edits and daily food cap');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

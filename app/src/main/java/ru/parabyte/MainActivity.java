@@ -150,7 +150,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void openMenu() {
             runOnUiThread(() -> {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");
                 startActivityForResult(intent,REQ_MENU_IMPORT);
             });
         }
@@ -232,8 +232,15 @@ public final class MainActivity extends Activity {
                 if(input==null)throw new IllegalStateException("Не удалось открыть файл");
                 byte[] chunk=new byte[8192];int n;
                 while((n=input.read(chunk))!=-1){if(output.size()+n>25_000_000)throw new IllegalStateException("Меню слишком большое (25 МБ)");output.write(chunk,0,n);}
-                String js="window.__parabyteImport("+JSONObject.quote(output.toString("UTF-8"))+");";
-                webView.evaluateJavascript(js,null);
+                String text=output.toString("UTF-8");
+                for(int start=0;start<text.length();){
+                    int end=Math.min(start+24000,text.length());
+                    if(end<text.length()&&Character.isHighSurrogate(text.charAt(end-1)))end--;
+                    String js="window.__parabyteImportChunk("+JSONObject.quote(text.substring(start,end))+","+(start==0)+","+(end==text.length())+");";
+                    webView.evaluateJavascript(js,null);
+                    start=end;
+                }
+                if(text.isEmpty())webView.evaluateJavascript("window.__parabyteImportChunk('',true,true);",null);
             }catch(Exception error){
                 String js="window.__parabyteExportResult(false,"+JSONObject.quote("Ошибка чтения меню: "+error.getMessage())+");";
                 webView.evaluateJavascript(js,null);
