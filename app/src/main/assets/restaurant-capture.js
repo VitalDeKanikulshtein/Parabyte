@@ -59,23 +59,24 @@
  }
  const originalFetch=window.fetch;
  if(originalFetch)window.fetch=function(input,init){
-  const promise=originalFetch.apply(this,arguments);
+  let candidate=false,bodyPromise=Promise.resolve(''),url='',method='GET';
   try{
-   const url=typeof input==='string'||input instanceof URL?String(input):input.url;
-   const method=init?.method||input?.method||'GET';
-   const readBody=typeof init?.body==='string'?Promise.resolve(init.body):input instanceof Request&&method.toUpperCase()==='POST'?input.clone().text():Promise.resolve('');
-   promise.then(res=>{
-    if(res.status!==200)return;
-    const mime=res.headers.get('content-type')||'';
-    const candidate=source==='bk'?/orderapp\.burgerkingrus\.ru\/gateway\/menu-composition\/api\/v7\/menu/.test(url):/^(GET|POST)$/i.test(method)&&/^(https:\/\/rostics\.ru\/|\/)/.test(url);
-    if(!candidate)return;
-    const clone=res.clone();
-    readBody.then(body=>{
-     const meta=route(url,method,body);
-     if(meta)return clone.text().then(text=>emit(meta,text,mime));
-    }).catch(()=>{});
+   url=typeof input==='string'||input instanceof URL?String(input):input.url;
+   method=String(init?.method||input?.method||'GET').toUpperCase();
+   const u=new URL(url,location.href);
+   candidate=u.protocol==='https:'&&(source==='bk'&&u.hostname==='orderapp.burgerkingrus.ru'&&method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon))?$/.test(u.pathname)||
+    source==='rs'&&u.hostname==='rostics.ru'&&(method==='GET'&&/^\/(?:coupons|promo|category\/\d+|product\/\d+)?$/.test(u.pathname)||method==='POST'&&u.pathname==='/'));
+   if(candidate&&method==='POST')bodyPromise=typeof init?.body==='string'?Promise.resolve(init.body):input instanceof Request?input.clone().text().catch(()=>''):Promise.resolve('');
+  }catch(e){candidate=false;}
+  const promise=originalFetch.apply(this,arguments);
+  if(candidate)promise.then(res=>{
+   if(res.status!==200)return;
+   const clone=res.clone(),mime=res.headers.get('content-type')||'';
+   bodyPromise.then(body=>{
+    const meta=route(url,method,body);
+    if(meta)return clone.text().then(text=>emit(meta,text,mime));
    }).catch(()=>{});
-  }catch(e){}
+  }).catch(()=>{});
   return promise;
  };
  const xhrOpen=XMLHttpRequest.prototype.open,xhrSend=XMLHttpRequest.prototype.send,metaMap=new WeakMap();
