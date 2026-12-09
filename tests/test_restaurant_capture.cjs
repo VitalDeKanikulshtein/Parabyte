@@ -5,7 +5,7 @@ async function run(){
  const messages=[],calls=[];
  const response={status:200,headers:{get:()=> 'application/json'},clone(){return this;},text:async()=>JSON.stringify({result:{group:{dishes:[{main_info:{id:123,name:'Бургер',price:10000}}]},personal_coupons:[{token:'private'}]}})};
  const denied={...response,status:403};
- const win={ParabyteCatalog:{postMessage:text=>messages.push(JSON.parse(text))},fetch:async(url,init)=>{calls.push(url);return url.includes('/denied')?denied:response;}};
+ const win={ParabyteCatalog:{postMessage:text=>messages.push(JSON.parse(text))},fetch:async(url,init)=>{calls.push(url);return init?.testDenied?denied:response;}};
  win.top=win;
  class XHR{open(){}send(){}}
  const location={hostname:'burgerkingrus.ru',href:'https://burgerkingrus.ru/'};
@@ -15,10 +15,11 @@ async function run(){
  const res=await win.fetch(endpoint,init);
  await win.fetch('https://orderapp.burgerkingrus.ru/gateway/cart-composition/api/v8/cart',init);
  await win.fetch('https://evil.example/gateway/menu-composition/api/v7/menu',init);
+ await win.fetch(endpoint,{...init,testDenied:true});
  await win.fetch(endpoint,{...init,body:JSON.stringify({params:{restaurant_id:296,type:'delivery'}})});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(res,response);
- assert.equal(calls.length,4);assert.equal(messages.length,1);
+ assert.equal(calls.length,5);assert.equal(messages.length,1);
  const captured=messages[0];
  assert.equal(captured.request.url,endpoint);
  assert.equal(JSON.parse(captured.request.postData.text).params.restaurant_id,296);
