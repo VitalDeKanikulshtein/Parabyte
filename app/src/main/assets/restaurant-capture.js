@@ -6,7 +6,7 @@
  const source=location.hostname==='rostics.ru'?'rs':/^(www\.)?burgerkingrus\.ru$/.test(location.hostname)?'bk':null;
  if(!source || !window.ParabyteCatalog) return;
  let seq=0,bytes=0;
- const seen=new Set(), MAX=8000000, TOTAL=22000000;
+ const seen=new Set(), MAX=8000000, TOTAL=12000000;
  const route=(url,method,body)=>{
   let u;try{u=new URL(url,location.href);}catch(e){return null;}
   if(u.protocol!=='https:')return null;
@@ -34,7 +34,7 @@
    if(meta.url.endsWith('/group'))clean.group=r.group;
    else if(meta.url.endsWith('/general_coupon'))clean.general_coupon=r.general_coupon;
    else for(const [k,v] of Object.entries(r)){
-    if(/^(categories|dishes|groups|combos|general_coupons|menu_positions|positions|items|menu|keys|data|products|catalog|entities|menu_items)$/i.test(k))clean[k]=v;
+    if(/^(categories|dish|dishes|group|groups|combo|combos|general_coupon|general_coupons|menu_positions|positions|items|menu|keys|data|products|catalog|entities|menu_items)$/i.test(k))clean[k]=v;
    }
    return JSON.stringify({result:clean},(k,v)=>/personal|jwt|token|phone|email|profile|account|loyalty|address|customer|user_id|coronas/i.test(k)?undefined:v);
   }catch(e){return null;}
@@ -66,7 +66,10 @@
    const readBody=typeof init?.body==='string'?Promise.resolve(init.body):input instanceof Request&&method.toUpperCase()==='POST'?input.clone().text():Promise.resolve('');
    promise.then(res=>{
     if(res.status!==200)return;
-    const clone=res.clone(),mime=res.headers.get('content-type')||'';
+    const mime=res.headers.get('content-type')||'';
+    const candidate=source==='bk'?/orderapp\.burgerkingrus\.ru\/gateway\/menu-composition\/api\/v7\/menu/.test(url):/^(GET|POST)$/i.test(method)&&/^(https:\/\/rostics\.ru\/|\/)/.test(url);
+    if(!candidate)return;
+    const clone=res.clone();
     readBody.then(body=>{
      const meta=route(url,method,body);
      if(meta)return clone.text().then(text=>emit(meta,text,mime));
