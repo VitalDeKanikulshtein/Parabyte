@@ -3,7 +3,7 @@ const root=path.join(__dirname,'..');
 const app={innerHTML:''};
 const ctx={window:{scrollTo(){}},document:{getElementById:id=>id==='app'?app:null,addEventListener(){},body:{classList:{toggle(){}}}},localStorage:{getItem(){return null},setItem(){}},Blob,Intl,Date,Math,Number,String,Array,Map,Set,JSON,console,setTimeout,clearTimeout};
 vm.createContext(ctx);
-for(const file of ['app/src/main/assets/menu.js','app/src/main/assets/core.js','web-src/app.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
+for(const file of ['app/src/main/assets/menu.js','app/src/main/assets/core.js','web-src/live-menus.js','web-src/app.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),ctx);
 assert.equal(vm.runInContext('products().length',ctx),0);
 assert.equal(vm.runInContext('groupsOfPlaces().length',ctx),0);
 assert(app.innerHTML.includes('ПараБайт'));

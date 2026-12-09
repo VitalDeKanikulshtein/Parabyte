@@ -8,7 +8,7 @@ logo_base64=base64.b64encode((root/'app/src/main/res/drawable-nodpi/parabyte_log
 files={'/* LOGO_PLACEHOLDER */':"window.PARABYTE_LOGO='data:image/webp;base64,"+logo_base64+"';",'/* CSS_PLACEHOLDER */':(src/'style.css').read_text(encoding='utf-8'),
        '/* MENU_PLACEHOLDER */':(root/'app/src/main/assets/menu.js').read_text(encoding='utf-8'),
        '/* CORE_PLACEHOLDER */':(root/'app/src/main/assets/core.js').read_text(encoding='utf-8'),
-       '/* APP_PLACEHOLDER */':(src/'app.js').read_text(encoding='utf-8')}
+       '/* APP_PLACEHOLDER */':(src/'live-menus.js').read_text(encoding='utf-8')+'\n'+(src/'app.js').read_text(encoding='utf-8')}
 for marker,content in files.items():
     html=html.replace(marker,content.replace('</script','<\\/script').replace('</style','<\\/style'))
 p=root/'app/src/main/assets/index.html'
