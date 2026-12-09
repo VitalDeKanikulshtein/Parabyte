@@ -34,6 +34,7 @@ jobs:
         run: |
           node tests/test_collected_menu.cjs
           node tests/test_live_menus.cjs
+          node tests/test_restaurant_capture.cjs
       - name: Bundle web interface
         run: python3 build_web.py
       - name: Read version
