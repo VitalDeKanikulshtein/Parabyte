@@ -52,6 +52,7 @@ git clone https://github.com/VitalDeKanikulshtein/Parabyte.git
 cd Parabyte
 node tests/test_collected_menu.cjs
 node tests/test_live_menus.cjs
+node tests/test_restaurant_capture.cjs
 python3 build_web.py
 gradle --no-daemon :app:assembleDebug
 ```
