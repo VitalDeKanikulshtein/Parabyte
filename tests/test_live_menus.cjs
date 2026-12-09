@@ -95,6 +95,30 @@ async function run(){
  const all=L.planRemoval(existing,'all');
  assert.equal(all.removed.length,2);assert.equal(all.combos[0],manualCombo);
  assert.equal(all.settings.rs.auto,false);assert.equal(existing.history.length,1);
+ // Shape reproduced from a saved public Rostic's card (title, Flight ref, price).
+ const card={href:'/product/1764395',children:['$','article',null,{children:[
+  ['$','h3',null,{children:'Китайский Бургер оригинальный'}],
+  ['$','$L3a',null,{src:'https://s82079.cdn.ngenix.net/imo/transform/profile=web0common0product0card/a-b',alt:'Китайский Бургер оригинальный'}],
+  '$L3b'
+ ]}]};
+ const priceNode=['$','p',null,{className:'font-open-sans-condensed',children:['$','span',null,{children:['от 300',['$','span',null,{children:' ₽'}]]}]}];
+ const cardRaw=rows({currentStoreId:'74015173'},card)+'\n3b:'+JSON.stringify(priceNode);
+ const cardHtml='<html><script>self.__next_f.push([1,'+JSON.stringify(cardRaw)+'])</script></html>';
+ const cardRec=L.rsListing(L.flight(cardHtml)).get('1764395');
+ assert.equal(cardRec.name,'Китайский Бургер оригинальный');
+ assert.equal(cardRec.priceMinor,30000);assert.equal(cardRec.pricePrefix,'from');
+ assert.equal(L.rsBase(cardRec,'74015173',null).liveUnverified,true);
+ const browserHar={log:{browserCapture:true,entries:[
+  e('https://rostics.ru/product/1727535','GET',detail),
+  e('https://rostics.ru/','GET',rows({currentStoreId:'999'})),
+  e('https://rostics.ru/','GET',cardHtml)
+ ]}};
+ const browserImport=L.fromHar(browserHar,{bk:'',rs:'74015173'});
+ assert.equal(browserImport.rs.products.length,1);assert.equal(browserImport.rs.products[0].price,300);
+ assert.equal(browserImport.rs.products[0].liveUnverified,true);
+ const mixed={log:{browserCapture:true,entries:[...browserHar.log.entries,e('https://rostics.ru/','GET',rows({currentStoreId:'999'}))]}};
+ await assert.rejects(async()=>L.fromHar(mixed,{bk:'',rs:'74015173'}),/выбранного ресторана/);
+ console.log('OK: browser import and rendered Rostic card');
  console.log('OK: bulk removal and manual record preservation');
  console.log('OK: live menu parsing, local HAR fallback, price units, coupon swaps, RSC, restaurant checks, cache, user edits and daily food cap');
 }
