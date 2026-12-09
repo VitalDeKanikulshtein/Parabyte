@@ -515,6 +515,13 @@ document.addEventListener('submit',e=>{e.preventDefault();const form=e.target,v=
 document.addEventListener('change',e=>{if(e.target.id==='month-mode'){state.monthMode=e.target.value==='stipend'?'stipend':'calendar';calendarOffset=0;save();render();}});
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t){if(e.target.classList?.contains('shade')){pendingMenuImport=null;openMeal='';openProduct='';editing='';addChoice=false;render();}return;}const d=t.dataset;
  if(d.action==='live-menu-har'){if(liveBusy)return;harRestaurants={};for(const source of ['bk','rs']){const field=document.getElementById('live-'+source+'-form')?.querySelector('[name=restaurant]');harRestaurants[source]=field?.value.trim()||String(liveSettings(source).restaurant);if(!/^\d{1,12}$/.test(harRestaurants[source]))return tell('Проверь ID ресторана',true);}if(typeof ParabyteNative!=='undefined'&&typeof ParabyteNative.openMenu==='function')return ParabyteNative.openMenu();document.getElementById('menu-import-file')?.click();return;}
+ if(d.action==='live-menu-browser'){
+  if(liveBusy||!['bk','rs'].includes(d.source))return;
+  const restaurant=document.getElementById('live-'+d.source+'-form')?.querySelector('[name=restaurant]')?.value.trim()||String(liveSettings(d.source).restaurant);
+  if(!/^\d{1,12}$/.test(restaurant))return tell('Проверь ID ресторана',true);
+  if(typeof ParabyteNative==='undefined'||typeof ParabyteNative.openRestaurantBrowser!=='function')return tell('Открой обновлённое Android-приложение',true);
+  return ParabyteNative.openRestaurantBrowser(d.source,restaurant);
+ }
  if(d.action==='live-menu-remove')return removeLiveMenu(d.source);
  if(d.action==='live-menu-reset'){state.liveHidden=[];save();return tell('Скрытые позиции снова появятся при обновлении');}
  if(d.action==='update-settings'){updateSettingsOpen=!updateSettingsOpen;return render();}
@@ -607,8 +614,8 @@ function liveMenuPanel(){
  ['bk','rs'].map(source=>{
   const s=liveSettings(source);
   const updated=s.updated?new Date(s.updated).toLocaleString('ru-RU'):'ещё не загружалось';
-  return '<form class="form" id="live-'+source+'-form"><b>'+safe(s.name)+'</b><label>ID ресторана<input name="restaurant" inputmode="numeric" pattern="[0-9]{1,12}" required value="'+safe(s.restaurant)+'" '+(liveBusy?'disabled':'')+'/></label><label><input name="auto" type="checkbox" '+(s.auto?'checked':'')+' '+(liveBusy?'disabled':'')+'> Обновлять раз в сутки при запуске</label><button class="primary full" type="submit" '+(!available||liveBusy?'disabled':'')+'>Загрузить / обновить</button><small class="muted">Последняя загрузка: '+safe(updated)+(s.partial?' · частичная':'')+' · '+liveCount(source)+' позиций'+'</small>'+(s.capturedAt?'<small class="muted">Архив от '+safe(new Date(s.capturedAt).toLocaleString('ru-RU'))+'</small>':'')+(s.error?'<small class="muted">'+safe(s.error)+'</small>':'')+(source==='rs'&&s.promos?.length?'<small class="muted">Разделов акций: '+s.promos.length+'</small>':'')+liveRemoveButton(source)+'</form>';
- }).join('<hr/>')+'<p class="muted" id="live-menu-progress" aria-live="polite">'+safe(liveProgress||(!available?'Онлайн-обновление доступно в Android-приложении.':''))+'</p><button class="subtle full" data-action="live-menu-har" '+(liveBusy?'disabled':'')+'>Импорт из HAR</button><small class="muted">Если сервер отклоняет запросы, запиши меню на официальном сайте и выбери HAR с содержимым ответов. Файл обрабатывается только на устройстве; цены будут на дату записи.</small>'+liveRemoveButton('all')+'<button class="subtle full" data-action="live-menu-reset" '+(liveBusy?'disabled':'')+'>Вернуть скрытые онлайн-позиции</button><small class="muted">Купоны с неподтверждённым составом, ценой или КБЖУ показываются в каталоге, но не участвуют в подборе.</small></div></details>';
+  return '<form class="form" id="live-'+source+'-form"><b>'+safe(s.name)+'</b><label>ID ресторана<input name="restaurant" inputmode="numeric" pattern="[0-9]{1,12}" required value="'+safe(s.restaurant)+'" '+(liveBusy?'disabled':'')+'/></label><label><input name="auto" type="checkbox" '+(s.auto?'checked':'')+' '+(liveBusy?'disabled':'')+'> Обновлять раз в сутки при запуске</label><button class="primary full" type="submit" '+(!available||liveBusy?'disabled':'')+'>Загрузить / обновить</button><small class="muted">Последняя загрузка: '+safe(updated)+(s.partial?' · частичная':'')+' · '+liveCount(source)+' позиций'+'</small>'+(s.capturedAt?'<small class="muted">Архив от '+safe(new Date(s.capturedAt).toLocaleString('ru-RU'))+'</small>':'')+(s.error?'<small class="muted">'+safe(s.error)+'</small>':'')+(source==='rs'&&s.promos?.length?'<small class="muted">Разделов акций: '+s.promos.length+'</small>':'')+('<button type="button" class="subtle full" data-action="live-menu-browser" data-source="'+source+'" '+(liveBusy||typeof ParabyteNative==='undefined'||typeof ParabyteNative.openRestaurantBrowser!=='function'?'disabled':'')+'>Загрузить через официальный сайт</button>')+liveRemoveButton(source)+'</form>';
+ }).join('<hr/>')+'<p class="muted" id="live-menu-progress" aria-live="polite">'+safe(liveProgress||(!available?'Онлайн-обновление доступно в Android-приложении.':''))+'</p><button class="subtle full" data-action="live-menu-har" '+(liveBusy?'disabled':'')+'>Импорт из HAR</button><small class="muted">Если прямой запрос не проходит, воспользуйся загрузкой через официальный сайт выше или выбери HAR с ответами меню. Файл обрабатывается только на устройстве; цены будут на дату записи.</small>'+liveRemoveButton('all')+'<button class="subtle full" data-action="live-menu-reset" '+(liveBusy?'disabled':'')+'>Вернуть скрытые онлайн-позиции</button><small class="muted">Купоны с неподтверждённым составом, ценой или КБЖУ показываются в каталоге, но не участвуют в подборе.</small></div></details>';
 }
 function liveProductInfo(x){
  if(!x.liveSource)return '';
@@ -678,6 +685,10 @@ async function syncLiveMenu(source,restaurant,auto=false,background=false){
  }else if(view==='places'&&!editing&&!openProduct&&!catalogAdd)render();
  return success;
 }
+window.__parabyteBrowserImportStart=(source,restaurant)=>{
+ if(!['bk','rs'].includes(source)||!/^\d{1,12}$/.test(String(restaurant)))return;
+ harRestaurants={bk:'',rs:'',[source]:String(restaurant)};
+};
 function importCapturedMenu(har){
  if(liveBusy)return tell('Дождись завершения загрузки меню',true);
  const ids=harRestaurants||{bk:String(liveSettings('bk').restaurant),rs:String(liveSettings('rs').restaurant)};
