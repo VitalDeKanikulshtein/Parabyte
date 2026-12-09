@@ -304,6 +304,82 @@ const LiveMenus=(()=>{
   }
   return [...result,...fresh.values()];
  }
- return {burgerKing,rostics,bkMenu,bkCoupon,bkDish,flight,rsListing,rsBase,storeIds,merge,idFor,photo};
+
+ // Local recovery from user-exported HAR. Only selected successful catalog responses
+ // are read; request headers, cookies, account data and cart operations are ignored.
+ function capturedObjects(text,property){
+  const out=[],re=new RegExp('"'+property+'"\\s*:\\s*\\[','g');let m;
+  while((m=re.exec(text))){
+   let start=-1,depth=0,quote=false,escaped=false;
+   for(let i=re.lastIndex;i<text.length;i++){
+    const ch=text[i];
+    if(quote){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')quote=false;continue;}
+    if(ch==='"'){quote=true;continue;}
+    if(ch===']'&&depth===0)break;
+    if(ch==='{'||ch==='['){if(depth===0)start=i;depth++;}
+    if(ch==='}'||ch===']'){depth--;if(depth===0&&start>=0){try{out.push(JSON.parse(text.slice(start,i+1)));}catch(e){}start=-1;}}
+   }
+  }
+  return out;
+ }
+ function fromHar(har,restaurants){
+  if(!Array.isArray(har?.log?.entries)||har.log.entries.length>20000)throw Error('Некорректный HAR');
+  const results={},rsPages=[],bkProducts=new Map(),bkCombos=new Map(),rsRecords=new Map(),rsDetails=new Map();
+  let bkAt='',rsAt='';
+  const stamp=e=>Number.isFinite(Date.parse(e.startedDateTime))?new Date(e.startedDateTime).toISOString():'';
+  const recent=(a,b)=>a>b?a:b;
+  for(const e of har.log.entries){
+   if(e.response?.status!==200)continue;
+   let url;try{url=new URL(e.request?.url);}catch(err){continue;}
+   if(url.protocol!=='https:')continue;
+   const body=e.response?.content;
+   if(!body||typeof body.text!=='string'||body.text.length>8000000)continue;
+   let raw=body.text;
+   if(body.encoding==='base64'){try{raw=new TextDecoder().decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));}catch(e){continue;}}
+   if(url.hostname==='orderapp.burgerkingrus.ru'&&e.request.method==='POST'&&/^\/gateway\/menu-composition\/api\/v7\/menu(?:\/(?:group|general_coupon))?$/.test(url.pathname)){
+    let params;try{params=JSON.parse(e.request.postData?.text||'').params;}catch(err){continue;}
+    if(String(params?.restaurant_id)!==String(restaurants.bk)||params.type!=='stay')continue;
+    const at=stamp(e);bkAt=recent(bkAt,at);
+    let response;try{response=JSON.parse(raw).result;}catch(err){}
+    if(url.pathname.endsWith('/group')){
+     // Some developer tools truncate long responses; recover complete dish objects only.
+     const dishes=response?.group?.dishes||capturedObjects(raw,'dishes');
+     for(const d of dishes){const p=bkDish(d,restaurants.bk);if(p&&d.composition)bkProducts.set(p.id,p);}
+    }else if(url.pathname.endsWith('/general_coupon')){
+     if(response?.general_coupon){const p=bkCoupon(response.general_coupon,restaurants.bk);if(p)bkCombos.set(p.id,p);}
+    }else if(response){
+     try{const parsed=bkMenu(response,restaurants.bk);for(const [id,p] of parsed.products)bkProducts.set(id,p);for(const [id,p] of parsed.combos)bkCombos.set(id,p);}catch(err){}
+    }
+   }else if(url.hostname==='rostics.ru'&&(e.request.method==='GET'||(e.request.method==='POST'&&url.pathname==='/'))&&/^\/(?:coupons|promo|category\/\d+|product\/\d+)?$/.test(url.pathname)){
+    const rows=flight(raw),stores=storeIds(rows);
+    if(stores.size&&(!stores.has(String(restaurants.rs))||[...stores].some(id=>id!==String(restaurants.rs))))continue;
+    if(!rows.size)continue;
+    rsPages.push({path:url.pathname,rows,confirmed:stores.has(String(restaurants.rs)),at:stamp(e)});
+   }
+  }
+  if(bkProducts.size||bkCombos.size)results.bk={products:[...bkProducts.values()],combos:[...bkCombos.values()],partial:true,capturedAt:bkAt};
+  // Require a restaurant confirmation in the same capture before using any
+  // detail rows without a repeated store ID.
+  if(rsPages.some(p=>p.confirmed)){
+   for(const p of rsPages){
+    rsAt=recent(rsAt,p.at);
+    const isCoupon=p.path==='/coupons';
+    for(const [id,rec] of rsListing(p.rows,isCoupon))rsRecords.set(id,{...rsRecords.get(id),...rec});
+    if(p.path.startsWith('/product/'))rsDetails.set(p.path.split('/').pop(),p.rows);
+   }
+   for(const id of rsDetails.keys())if(!rsRecords.has(id))rsRecords.set(id,{id});
+   const products=[],combos=[];
+   for(const rec of rsRecords.values()){
+    const x=rsBase(rec,restaurants.rs,rsDetails.get(String(rec.id)));
+    if(!x||x.price==null||x.price<=0)continue;
+    if(x.combo)combos.push(x);else products.push(x);
+   }
+   if(products.length||combos.length)results.rs={products,combos,partial:true,capturedAt:rsAt};
+  }
+  if(!Object.keys(results).length)throw Error('В HAR нет сохранённых ответов меню выбранных ресторанов. Проверь ID и запись содержимого ответов.');
+  return results;
+ }
+
+ return {burgerKing,rostics,bkMenu,bkCoupon,bkDish,flight,rsListing,rsBase,storeIds,merge,idFor,photo,fromHar};
 })();
 if(typeof module!=='undefined')module.exports=LiveMenus;
