@@ -102,12 +102,12 @@ const LiveMenus=(()=>{
    if(!o||typeof o!=='object')return;
    if(Array.isArray(o)){for(const p of o)scan(p);return;}
    const m=o.main_info||o, id=String(m.id??'');
-   if(idOk(id)&&dishIds.has(id)&&!Array.isArray(o.dishes)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
+   if(idOk(id)&&dishIds.has(id)&&(!m.type||m.type==='dish')&&!Array.isArray(o.dishes)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
     const d=bkDish(o,restaurant);if(d)products.set(d.id,d);return;
    }
-   if(idOk(id)&&couponIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
-   if(idOk(id)&&comboIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant,'combo');if(c)combos.set(c.id,c);if(!o.slots?.length)comboDetails.add(id);return;}
-   if(idOk(id)&&groupIds.has(id)&&Array.isArray(o.dishes)){
+   if(idOk(id)&&couponIds.has(id)&&(!m.type||m.type==='general_coupon')&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
+   if(idOk(id)&&comboIds.has(id)&&(!m.type||m.type==='combo')&&o.main_info){const c=bkCoupon(o,restaurant,'combo');if(c)combos.set(c.id,c);if(!o.slots?.length)comboDetails.add(id);return;}
+   if(idOk(id)&&groupIds.has(id)&&(!m.type||m.type==='group')&&Array.isArray(o.dishes)){
     for(const entry of o.dishes){const d=bkDish(entry,restaurant);if(d)products.set(d.id,d);}
     if(!o.dishes.length||o.dishes.some(d=>!d.composition))groups.add(id);return;
    }
