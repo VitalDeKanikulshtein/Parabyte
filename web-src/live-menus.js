@@ -380,6 +380,27 @@ const LiveMenus=(()=>{
   return results;
  }
 
- return {burgerKing,rostics,bkMenu,bkCoupon,bkDish,flight,rsListing,rsBase,storeIds,merge,idFor,photo,fromHar};
+
+ // Bulk removal uses explicit source metadata, never a restaurant name.
+ // Keep manual records and their IDs; dependent manual combos can be restored
+ // when the same online products are imported again.
+ function planRemoval(state,source){
+  if(!['bk','rs','all'].includes(source))throw Error('Неизвестный источник');
+  const sources=source==='all'?['bk','rs']:[source];
+  const matches=x=>sources.includes(x.liveSource);
+  const oldProducts=state.customProducts||[],oldCombos=state.customCombos||[];
+  const removed=[...oldProducts,...oldCombos].filter(matches);
+  const removedIds=new Set(removed.map(x=>x.id));
+  const products=oldProducts.filter(x=>!matches(x)),combos=oldCombos.filter(x=>!matches(x));
+  const dependencies=combos.filter(c=>!c.liveSource&&(c.partIds||[]).some(id=>removedIds.has(String(id).split('@')[0])));
+  const settings={...(state.liveMenus||{})};
+  for(const s of sources){
+   const prev=settings[s]||{};
+   settings[s]={...(prev.restaurant!=null?{restaurant:prev.restaurant}:{}),auto:false,count:0};
+  }
+  return {products,combos,settings,removed,dependencies,pinned:removed.filter(x=>x.livePinned).length};
+ }
+
+ return {burgerKing,rostics,bkMenu,bkCoupon,bkDish,flight,rsListing,rsBase,storeIds,merge,idFor,photo,fromHar,planRemoval};
 })();
 if(typeof module!=='undefined')module.exports=LiveMenus;
