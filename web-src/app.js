@@ -693,9 +693,10 @@ function importCapturedMenu(har){
  if(liveBusy)return tell('Дождись завершения загрузки меню',true);
  const ids=harRestaurants||{bk:String(liveSettings('bk').restaurant),rs:String(liveSettings('rs').restaurant)};
  harRestaurants=null;
+ const fromBrowser=har.log.browserCapture===true;
  const data=LiveMenus.fromHar(har,ids);
  const count=Object.values(data).reduce((n,d)=>n+d.products.length+d.combos.length,0);
- if(typeof confirm==='function'&&!confirm('Импортировать '+count+' позиций из архива? Цены на дату записи, возможны неполные данные. Ручные блюда сохранятся.'))return;
+ if(typeof confirm==='function'&&!confirm('Импортировать '+count+' позиций '+(fromBrowser?'с официального сайта':'из архива')+'? Возможны неполные данные. Ручные блюда сохранятся.'))return;
  const prev={customProducts:state.customProducts,customCombos:state.customCombos,customPlaces:state.customPlaces,liveMenus:state.liveMenus};
  try{
   for(const [source,d] of Object.entries(data)){
@@ -720,11 +721,11 @@ function importCapturedMenu(har){
    state.customProducts=combine(state.customProducts,d.products);
    state.customCombos=combine(state.customCombos,d.combos);
    if(!place)state.customPlaces=[...state.customPlaces,{id:'live_place_'+source,name,kind:'fast',buildings:[]}];
-   state.liveMenus={...(state.liveMenus||{}),[source]:{...previous,restaurant,partial:true,capturedAt:at,count:d.products.length+d.combos.length,error:'Данные из HAR; актуальность в реальном времени не проверена.'}};
+   state.liveMenus={...(state.liveMenus||{}),[source]:{...previous,restaurant,partial:true,capturedAt:at,count:d.products.length+d.combos.length,error:fromBrowser?'Данные с официального сайта; загружены только просмотренные разделы.':'Данные из HAR; актуальность в реальном времени не проверена.'}};
   }
   if(!save())throw Error('Не удалось сохранить архив');
  }catch(e){Object.assign(state,prev);throw e;}
- livePanelOpen=true;return tell('Импортировано из HAR: '+count+' позиций (цены на дату записи)');
+ livePanelOpen=true;return tell((fromBrowser?'Импортировано с сайта: ':'Импортировано из HAR: ')+count+' позиций (цены на дату получения)');
 }
 async function autoLiveMenus(){
  if(typeof LiveMenus==='undefined'||typeof ParabyteNative==='undefined'||typeof ParabyteNative.requestMenu!=='function')return;
