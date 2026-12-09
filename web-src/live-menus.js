@@ -156,6 +156,38 @@ const LiveMenus=(()=>{
   eachFlight(rows,o=>{if(idOk(o.currentStoreId))ids.add(String(o.currentStoreId));});
   return ids;
  }
+ // Read the actual server-rendered dish card when the listing is a React
+ // component rather than a structured DTO. Follow only bounded Flight refs.
+ function rsCard(props,rows){
+  const m=typeof props?.href==='string'&&/^\/product\/(\d{1,12})$/.exec(props.href);
+  if(!m)return null;
+  let name='',imageUrl='',price=null,prefix='',visited=0;
+  const resolve=(node,seen=new Set(),depth=0)=>{
+   if(depth>32||++visited>1500)return null;
+   if(typeof node==='string'&&/^\$L[0-9a-f]+$/i.test(node)){
+    const k=node.slice(2);if(seen.has(k))return null;
+    const next=new Set(seen);next.add(k);return resolve(rows.get(k),next,depth+1);
+   }
+   if(Array.isArray(node))return node.map(n=>resolve(n,seen,depth+1));
+   if(node&&typeof node==='object')return Object.fromEntries(Object.entries(node).map(([k,v])=>[k,resolve(v,seen,depth+1)]));
+   return node;
+  };
+  const rendered=resolve(props.children);
+  const label=node=>{
+   if(typeof node==='string'||typeof node==='number')return String(node);
+   if(Array.isArray(node))return node[0]==='$'?label(node[3]?.children):node.map(label).join('');
+   return node&&typeof node==='object'?label(node.children):'';
+  };
+  walk(rendered,node=>{
+   if(Array.isArray(node)&&node[0]==='$'&&node[1]==='h3'&&!name)name=label(node[3]?.children).trim();
+   if(Array.isArray(node)&&node[0]==='$'&&node[1]==='p'&&typeof node[3]?.className==='string'&&node[3].className.includes('font-open-sans-condensed')){
+    const v=label(node[3].children).trim().match(/^(от\s+)?([\d\s]+(?:[,.]\d{1,2})?)\s*₽$/i);
+    if(v){const n=Number(v[2].replace(/\s/g,'').replace(',','.'));if(n>0&&Number.isFinite(n)){price=Math.round(n*100);prefix=v[1]?'from':'';}}
+   }
+   if(typeof node.src==='string'&&photo(node.src)&&node.src.includes('product0card'))imageUrl=node.src;
+  });
+  return {id:m[1],...(name?{name}:{}),...(price===null?{}:{priceMinor:price,pricePrefix:prefix}),...(imageUrl?{imageUrl}:{})};
+ }
  function rsListing(rows,coupons=false){
   const found=new Map();
   const add=(o,coupon=false)=>{
@@ -170,7 +202,7 @@ const LiveMenus=(()=>{
   // Some releases render catalog cards as React elements rather than DTOs.
   if(!coupons)eachFlight(rows,o=>{
    const m=typeof o.href==='string'&&/^\/product\/(\d{1,12})$/.exec(o.href);
-   if(m&&!found.has(m[1]))found.set(m[1],{id:m[1]});
+   if(m){const existing=found.get(m[1]);if(!existing||!existing.name||num(existing.priceMinor)===null){const card=rsCard(o,rows)||{id:m[1]};found.set(m[1],{...card,...existing});}}
   });
   return found;
  }
@@ -352,7 +384,10 @@ const LiveMenus=(()=>{
     }
    }else if(url.hostname==='rostics.ru'&&(e.request.method==='GET'||(e.request.method==='POST'&&url.pathname==='/'))&&/^\/(?:coupons|promo|category\/\d+|product\/\d+)?$/.test(url.pathname)){
     const rows=flight(raw),stores=storeIds(rows);
-    if(stores.size&&(!stores.has(String(restaurants.rs))||[...stores].some(id=>id!==String(restaurants.rs))))continue;
+    if(stores.size&&(!stores.has(String(restaurants.rs))||[...stores].some(id=>id!==String(restaurants.rs)))){
+     if(har.log.browserCapture===true)rsPages.length=0;
+     continue;
+    }
     if(!rows.size)continue;
     rsPages.push({path:url.pathname,rows,confirmed:stores.has(String(restaurants.rs)),at:stamp(e)});
    }
@@ -361,7 +396,7 @@ const LiveMenus=(()=>{
   // Require a restaurant confirmation in the same capture before using any
   // detail rows without a repeated store ID.
   if(rsPages.some(p=>p.confirmed)){
-   for(const p of rsPages){
+   for(const p of (har.log.browserCapture===true?rsPages.slice(rsPages.findIndex(p=>p.confirmed)):rsPages)){
     rsAt=recent(rsAt,p.at);
     const isCoupon=p.path==='/coupons';
     for(const [id,rec] of rsListing(p.rows,isCoupon))rsRecords.set(id,{...rsRecords.get(id),...rec});
@@ -376,7 +411,7 @@ const LiveMenus=(()=>{
    }
    if(products.length||combos.length)results.rs={products,combos,partial:true,capturedAt:rsAt};
   }
-  if(!Object.keys(results).length)throw Error('В HAR нет сохранённых ответов меню выбранных ресторанов. Проверь ID и запись содержимого ответов.');
+  if(!Object.keys(results).length)throw Error(har.log.browserCapture===true?'Сайт не передал меню выбранного ресторана. Проверь ID, выбери ресторан и открой категории/купоны.':'В HAR нет сохранённых ответов меню выбранных ресторанов. Проверь ID и запись содержимого ответов.');
   return results;
  }
 

@@ -155,6 +155,23 @@ public final class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void openRestaurantBrowser(String source,String restaurant){
+            if(!("bk".equals(source)||"rs".equals(source))||restaurant==null||!restaurant.matches("[0-9]{1,12}"))return;
+            runOnUiThread(()->{
+                if(isFinishing()||webView==null)return;
+                new RestaurantBrowser(MainActivity.this,source,restaurant,(s,r,json)->{
+                    if(webView==null)return;
+                    webView.evaluateJavascript("window.__parabyteBrowserImportStart("+JSONObject.quote(s)+","+JSONObject.quote(r)+");",null);
+                    for(int start=0;start<json.length();){
+                        int end=Math.min(start+24000,json.length());
+                        if(end<json.length()&&Character.isHighSurrogate(json.charAt(end-1)))end--;
+                        webView.evaluateJavascript("window.__parabyteImportChunk("+JSONObject.quote(json.substring(start,end))+","+(start==0)+","+(end==json.length())+");",null);
+                        start=end;
+                    }
+                }).open();
+            });
+        }
+
         @JavascriptInterface public void requestMenu(String requestId, String operation, String restaurant, String id, String key) {
             if (requestId == null || !requestId.matches("p[a-z0-9]{6,24}")) return;
             menuIo.submit(() -> {
