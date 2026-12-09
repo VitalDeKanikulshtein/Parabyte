@@ -86,18 +86,14 @@ final class RestaurantMenuTransport {
             c.setReadTimeout(18000);
             c.setRequestMethod(body == null ? "GET" : "POST");
             c.setRequestProperty("Accept-Language",rostics?"ru-RU,ru;q=0.9":"ru");
-            c.setRequestProperty("User-Agent","Parabyte/1.1.1 Android");
-            c.setRequestProperty("Accept", rostics ? "text/x-component" : "application/json");
+            c.setRequestProperty("User-Agent","Parabyte/1.1.3 Android");
+            c.setRequestProperty("Accept", rostics ? (select?"text/x-component":"text/html,application/xhtml+xml") : "application/json");
             if (rostics) {
                 if (select) {
                     c.setRequestProperty("next-action", SELECT_ACTION);
                     c.setRequestProperty("next-router-state-tree", TREE);
                     c.setRequestProperty("Origin", ROSTICS);
                     c.setRequestProperty("Content-Type","text/plain;charset=UTF-8");
-                } else {
-                    c.setRequestProperty("RSC","1");
-                    c.setRequestProperty("next-router-state-tree", TREE);
-                    c.setRequestProperty("next-url", "/");
                 }
                 for (Map.Entry<String,List<String>> h : cookies.get(uri, java.util.Collections.emptyMap()).entrySet())
                     for (String value : h.getValue()) c.addRequestProperty(h.getKey(),value);
