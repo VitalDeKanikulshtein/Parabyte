@@ -74,7 +74,7 @@ final class RestaurantMenuTransport {
                 } else {
                     c.setRequestProperty("RSC","1");
                 }
-                for (Map.Entry<String,List<String>> h : cookies.get(uri, Map.of()).entrySet())
+                for (Map.Entry<String,List<String>> h : cookies.get(uri, java.util.Collections.emptyMap()).entrySet())
                     for (String value : h.getValue()) c.addRequestProperty(h.getKey(),value);
             } else {
                 c.setRequestProperty("x-burgerking-platform","web_mobile");
