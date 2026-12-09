@@ -99,10 +99,18 @@ function periodFinance(state,period){const {start,end,balance,afterPayment}=peri
 }
 function transitForecast(state,today){const period=budgetPeriod(state,today,today);return period?periodTransit(state,period.start,period.end,period.afterPayment):{rides:0,cost:0};}
 function finance(state,today,date=today){const period=budgetPeriod(state,date,today);if(!period)return {available:Math.max(0,Number(state.balance)||0),days:null,budget:null,weighted:0,valid:false,transit:{rides:0,cost:0}};
- const f=periodFinance(state,period),weight=dayAssessment(state,date).weight;return {...f,budget:f.weighted?Math.floor(f.available*weight/f.weighted):0};
+ const f=periodFinance(state,period),weight=dayAssessment(state,date).weight;return {...f,budget:capDailyFoodBudget(state,date,f.weighted?Math.floor(f.available*weight/f.weighted):0)};
 }
 function plannedPaidDays(state,today){const period=budgetPeriod(state,today,today),out=[];if(!period)return out;
  for(let i=0;i<Math.min(120,daysBetween(period.start,period.end));i++){const date=addDays(period.start,i),a=dayAssessment(state,date);if(a.level==='meal'||a.level==='snack')out.push({date,index:i,weight:a.weight});}return out;
+}
+function capDailyFoodBudget(state,date,amount){
+ if(state.maxDailyFood==null||state.maxDailyFood==='')return amount;
+ const cap=Number(state.maxDailyFood);
+ if(!Number.isFinite(cap)||cap<0)return amount;
+ const spent=(state.history||[]).filter(x=>x.type==='food'&&x.dateKey===date).reduce((s,x)=>s+Math.max(0,Number(x.price)||0),0);
+ const remaining=Math.max(0,Math.round((cap-spent)*100)/100);
+ return amount==null?remaining:Math.min(Math.max(0,amount),remaining);
 }
 function dailyAllowance(state,date,today){const f=finance(state,today,date);return f.valid?f.budget:null;}
 function receiveStipend(state,today){if(!state.payday||today<state.payday||!(Number(state.scholarship)>0))return false;
@@ -237,4 +245,4 @@ function recommendMeals(state,date,limit,products,places,previous=[],all=false){
  return all?[...picked,...candidates.filter(x=>!seen.has(x.key))]:picked.slice(0,14);
 }
 
-if(typeof module!=='undefined')module.exports={isoDate,parseISO,addDays,daysBetween,readGroups,readSchedule,dateLessons,isPE,getCorpus,campusForDay,ridesForDay,mealWindow,mealDayStatus,minimumMealHours,dayAssessment,transitForecast,finance,plannedPaidDays,dailyAllowance,nextPayday,receiveStipend,scheduledRides,fareForDay,tripFaresForDay,scheduledTransitCost,combineMeals,groupTitle,recommendMeals,availableProducts,itemType};
+if(typeof module!=='undefined')module.exports={isoDate,parseISO,addDays,daysBetween,readGroups,readSchedule,dateLessons,isPE,getCorpus,campusForDay,ridesForDay,mealWindow,mealDayStatus,minimumMealHours,dayAssessment,transitForecast,finance,plannedPaidDays,dailyAllowance,capDailyFoodBudget,nextPayday,receiveStipend,scheduledRides,fareForDay,tripFaresForDay,scheduledTransitCost,combineMeals,groupTitle,recommendMeals,availableProducts,itemType};
