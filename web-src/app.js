@@ -160,7 +160,7 @@ function menuResultsHtml(items){return state.menuView==='list'?'<div class="cata
 function offerResultsHtml(items){return '<div class="offers '+(state.offerView==='list'?'offers-list':'offers-tiles')+'">'+items.map((x,i)=>card(x,offerSort==='recommended'?i:i+1)).join('')+'</div>';}
 function switchLayoutFast(key,to){const target=document.querySelector?.(key==='menuView'?'.catalog, .product-grid':'.offers');const control=document.querySelector?.('.layout-switch [data-layout-key="'+key+'"]')?.parentElement;if(!target||!control)return false;const items=key==='menuView'?visibleMenuItems:visibleOffers;if(!items)return false;target.outerHTML=key==='menuView'?menuResultsHtml(items):offerResultsHtml(items);control.dataset.selected=to;control.querySelectorAll('button[data-layout-key]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.layoutValue===to)));return true;}
 
-function dayStatusButtons(day){const status=mealDayStatus(state,day),level=assessment(day).level,future=day>isoDate(new Date());let controls;if(level==='excluded')controls='<button type="button" data-meal-status="include">Снова учитывать этот день</button>';else if(status==='include')controls='<button type="button" data-meal-status="normal">Вернуть автоматический учёт</button><button type="button" data-meal-status="skip">Не буду есть</button>';else if(status==='skip'||status==='eaten')controls='<button type="button" data-meal-status="normal">Снова учитывать день</button>';else controls=(future?'':'<button type="button" data-meal-status="eaten">✓ Уже поел</button>')+'<button type="button" data-meal-status="skip">Не буду есть</button>';return '<div class="day-status">'+controls+'</div>';}
+function dayStatusButtons(day){const status=mealDayStatus(state,day),level=assessment(day).level,future=day>isoDate(new Date());let controls;if(level==='excluded')controls='<button type="button" data-meal-status="include">Учитывать день</button>';else if(status==='include')controls='<button type="button" data-meal-status="normal">Автоучёт</button><button type="button" data-meal-status="skip">Не буду есть</button>';else if(status==='skip'||status==='eaten')controls='<button type="button" data-meal-status="normal">Учитывать день</button>';else controls=(future?'':'<button type="button" data-meal-status="eaten">✓ Уже поел</button>')+'<button type="button" data-meal-status="skip">Не буду есть</button>';return '<div class="day-status">'+controls+'</div>';}
 function sortOptions(selected,includeRecommended=true){const options=[...(includeRecommended?[['recommended','Рекомендуемые']]:[['original','По умолчанию']]),['type','По типам (А–Я)'],['az','От А до Я'],['za','От Я до А'],['new','Сначала новые'],['old','Сначала старые'],['expensive','Сначала дорогие'],['cheap','Сначала дешёвые'],['taste','Сначала вкусные'],...(includeRecommended?[['kcal','Больше калорий'],['protein','Больше белка'],['weight','Больше масса'],['value','Ккал за рубль']]:[])];return options.map(([key,label])=>'<option value="'+key+'" '+(selected===key?'selected':'')+'>'+label+'</option>').join('');}
 function filteredOffers(offers){const out=offers.filter(x=>(offerChain==='Все'||x.chain===offerChain)&&(!offerDrink||x.drink)&&(offerKind==='all'||(offerKind==='single'?x.items.length===1&&!x.items[0].combo:offerKind==='combo'?x.items.length===1&&x.items[0].combo:offerKind==='combo-product'?x.items.some(i=>i.combo)&&x.items.some(i=>!i.combo):offerKind==='combo-combo'?x.items.filter(i=>i.combo).length>=2:x.items.length>1&&!x.items.some(i=>i.combo))));const itemScore=x=>{const ratings=x.items.map(itemTaste).filter(Boolean);return ratings.length?ratings.reduce((sum,n)=>sum+n,0)/ratings.length:0;};const dateScore=x=>Math.max(...x.items.map(y=>menuCreated(y,new Map())));const sorts={type:foodOfferCompare,az:(a,b)=>groupTitle(a.items).localeCompare(groupTitle(b.items),'ru',{sensitivity:'base'}),za:(a,b)=>groupTitle(b.items).localeCompare(groupTitle(a.items),'ru',{sensitivity:'base'}),new:(a,b)=>dateScore(b)-dateScore(a),old:(a,b)=>dateScore(a)-dateScore(b),taste:(a,b)=>itemScore(b)-itemScore(a),cheap:(a,b)=>a.price-b.price,expensive:(a,b)=>b.price-a.price,kcal:(a,b)=>b.kcal-a.kcal,protein:(a,b)=>b.protein-a.protein,weight:(a,b)=>b.weight-a.weight,value:(a,b)=>b.kcal/b.price-a.kcal/a.price};if(sorts[offerSort])out.sort(sorts[offerSort]);return out;}
 function offerControls(offers){const option=(v,n,s)=>'<option value="'+safe(v)+'" '+(v===s?'selected':'')+'>'+safe(n)+'</option>';return '<div class="offer-controls"><label>Заведение<select id="offer-chain">'+['Все',...new Set(offers.map(x=>x.chain))].map(x=>option(x,x,offerChain)).join('')+'</select></label><label>Тип<select id="offer-kind">'+[['all','Все варианты'],['single','Один продукт'],['combo','Готовые комбо'],['combo-product','Комбо + товар'],['combo-combo','Комбо + комбо'],['multi','Только товары']].map(([v,n])=>option(v,n,offerKind)).join('')+'</select></label><label>Сортировка<select id="offer-sort">'+sortOptions(offerSort,true)+'</select></label><div class="drink-filter-field"><span>Напиток</span><button type="button" class="drink-filter" data-action="toggle-offer-drink" aria-pressed="'+offerDrink+'">С напитком: '+(offerDrink?'Вкл':'Выкл')+'</button></div><button class="subtle" data-action="reset-offer-filters">Сбросить</button>'+viewSwitch('offerView')+'</div>';}
@@ -247,7 +247,7 @@ return `<div class="page-heading"><small>КАТАЛОГ И НАБОРЫ</small><
 <div class="catalog-actions ${state.menuView==='list'?'':'grid-actions'}"><details id="catalog-add-place" class="add-panel ${catalogAdd==='place'?'chosen-add':''}" ${catalogAdd==='place'?'open':''}><summary>+ Точка питания</summary><form id="place-form" class="form"><label>Название<input name="name" required maxlength="70" placeholder="Столовая"/></label><label>Корпуса рядом<input name="buildings" placeholder="1, 9"/></label><button class="primary full">Добавить</button></form></details>
 <details id="catalog-add-product" class="add-panel ${catalogAdd==='product'?'chosen-add':''}" ${catalogAdd==='product'?'open':''}><summary>+ Продукт</summary><form id="product-form" class="form">${productFields(null,ps)}</form></details>
 <details id="catalog-add-combo" class="add-panel ${catalogAdd==='combo'?'chosen-add':''}" ${catalogAdd==='combo'?'open':''}><summary>+ Комбо / сет</summary><form id="combo-form" class="form"><label>Точка<select name="place" id="combo-place">${ps.map(p=>`<option value="${safe(p.name)}">${safe(p.name)}</option>`).join('')}</select></label><label>Название<input name="name" required maxlength="100"/></label><label>Цена сета, ₽<input name="price" type="number" min="0.01" step="0.01" required/></label><div id="combo-items">${comboPickers(ps[0]?.name||'')}</div><button type="button" class="subtle full" data-action="add-component">+ Компонент</button><button class="primary full">Сохранить сет</button></form></details>
-<div class="import-export"><button data-action="export-menu">Экспорт</button><button data-action="import-menu">Импорт</button><input id="menu-import-file" type="file" accept="application/json,.json" hidden/></div></div>
+<div class="import-export"><button data-action="export-menu">Экспорт</button><button data-action="import-menu">Импорт</button><input id="menu-import-file" type="file" accept="application/json,.json,.har" hidden/></div></div>
 
 <div class="filter-bar"><input id="catalog-search" type="search" value="${safe(searchTerm)}" placeholder="Поиск блюда"/><select id="catalog-place"><option value="Все">Все точки</option>${ps.map(p=>`<option value="${safe(p.name)}" ${catalogPlace===p.name?'selected':''}>${safe(p.name)}</option>`).join('')}</select><select id="kind-filter">${[['Все','Все типы'],['hot','Горячее'],['main','Основное'],['pizza','Пицца'],['shawarma','Шаурма'],['rolls','Роллы'],['drink','Напитки'],['side','Гарниры'],['dessert','Десерты'],['protein','Наггетсы'],['combo','Комбо / сет']].map(([id,n])=>`<option value="${id}" ${kindFilter===id?'selected':''}>${n}</option>`).join('')}</select><select id="catalog-sort" aria-label="Сортировка меню">${sortOptions(state.menuSort||'original',false)}</select></div>
 ${menuResultsHtml(all)}${editing?editModal():''}${chooseAddSheet()}`;}
@@ -456,10 +456,19 @@ function menuImportDialog(){
 }
 window.__parabyteImport=(content)=>{
  try{
+  const parsed=JSON.parse(content);if(Array.isArray(parsed?.log?.entries)){return importCapturedMenu(parsed);}
   const data=validateMenuSnapshot(content);
   pendingMenuImport={text:content,name:'Выбранный файл',count:data.products.length+data.combos.length};
   render();
  }catch(e){tell('Не удалось импортировать: '+e.message,true);}
+};
+let importChunks=[],importChars=0;
+window.__parabyteImportChunk=(chunk,first,last)=>{
+ if(first){importChunks=[];importChars=0;}
+ importChars+=chunk.length;
+ if(importChars>25000000){importChunks=[];if(last)tell('Файл слишком большой',true);return;}
+ importChunks.push(chunk);
+ if(last){const content=importChunks.join('');importChunks=[];importChars=0;window.__parabyteImport(content);}
 };
 window.__parabyteExportResult=(success,message)=>tell(message|| (success?'Меню сохранено':'Ошибка экспорта'),!success);
 function exportMenu(){
@@ -505,6 +514,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const form=e.target,v=
 });
 document.addEventListener('change',e=>{if(e.target.id==='month-mode'){state.monthMode=e.target.value==='stipend'?'stipend':'calendar';calendarOffset=0;save();render();}});
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t){if(e.target.classList?.contains('shade')){pendingMenuImport=null;openMeal='';openProduct='';editing='';addChoice=false;render();}return;}const d=t.dataset;
+ if(d.action==='live-menu-har'){if(liveBusy)return;harRestaurants={};for(const source of ['bk','rs']){const field=document.getElementById('live-'+source+'-form')?.querySelector('[name=restaurant]');harRestaurants[source]=field?.value.trim()||String(liveSettings(source).restaurant);if(!/^\d{1,12}$/.test(harRestaurants[source]))return tell('Проверь ID ресторана',true);}if(typeof ParabyteNative!=='undefined'&&typeof ParabyteNative.openMenu==='function')return ParabyteNative.openMenu();document.getElementById('menu-import-file')?.click();return;}
  if(d.action==='live-menu-reset'){state.liveHidden=[];save();return tell('Скрытые позиции снова появятся при обновлении');}
  if(d.action==='update-settings'){updateSettingsOpen=!updateSettingsOpen;return render();}
  if(d.action==='toggle-auto-updates'){state.autoUpdates=state.autoUpdates===false;save();return render();}
@@ -563,20 +573,20 @@ document.addEventListener('change',e=>{const t=e.target;if(t.id==='animate-ui'){
 
 // Separate guest menu sync state; imported dishes use stable source IDs.
 const LIVE_DEFAULTS={bk:{name:'Бургер Кинг',restaurant:'296'},rs:{name:'Ростикс',restaurant:'74015173'}};
-let liveBusy='',liveProgress='';
+let liveBusy='',liveProgress='',harRestaurants=null,livePanelOpen=false;
 function liveSettings(source){return {...LIVE_DEFAULTS[source],...(state.liveMenus?.[source]||{})};}
 function liveMenuPanel(){
  const available=typeof ParabyteNative!=='undefined'&&typeof ParabyteNative.requestMenu==='function';
- return '<details class="add-panel" '+(liveBusy?'open':'')+'><summary>Онлайн-меню и акции</summary><div style="padding:12px"><p class="muted">Меню ресторана, купоны и цены. После первой загрузки данные доступны без сети. Обновляются только импортированные позиции, ручные правки сохраняются.</p>'+
+ return '<details id="live-menu-panel" class="add-panel" '+(liveBusy||livePanelOpen?'open':'')+'><summary>Онлайн-меню и акции</summary><div style="padding:12px"><p class="muted">Меню ресторана, купоны и цены. После первой загрузки данные доступны без сети. Обновляются только импортированные позиции, ручные правки сохраняются.</p>'+
  ['bk','rs'].map(source=>{
   const s=liveSettings(source);
   const updated=s.updated?new Date(s.updated).toLocaleString('ru-RU'):'ещё не загружалось';
-  return '<form class="form" id="live-'+source+'-form"><b>'+safe(s.name)+'</b><label>ID ресторана<input name="restaurant" inputmode="numeric" pattern="[0-9]{1,12}" required value="'+safe(s.restaurant)+'" '+(liveBusy?'disabled':'')+'/></label><label><input name="auto" type="checkbox" '+(s.auto?'checked':'')+' '+(liveBusy?'disabled':'')+'> Обновлять раз в сутки при запуске</label><button class="primary full" type="submit" '+(!available||liveBusy?'disabled':'')+'>Загрузить / обновить</button><small class="muted">Последняя загрузка: '+safe(updated)+(s.partial?' · частичная':'')+(s.count!=null?' · '+safe(s.count)+' позиций':'')+'</small>'+(s.error?'<small class="muted">'+safe(s.error)+'</small>':'')+(source==='rs'&&s.promos?.length?'<small class="muted">Разделов акций: '+s.promos.length+'</small>':'')+'</form>';
- }).join('<hr/>')+'<p class="muted" id="live-menu-progress" aria-live="polite">'+safe(liveProgress||(!available?'Онлайн-обновление доступно в Android-приложении.':''))+'</p><button class="subtle full" data-action="live-menu-reset" '+(liveBusy?'disabled':'')+'>Вернуть скрытые онлайн-позиции</button><small class="muted">Купоны с неподтверждённым составом, ценой или КБЖУ показываются в каталоге, но не участвуют в подборе.</small></div></details>';
+  return '<form class="form" id="live-'+source+'-form"><b>'+safe(s.name)+'</b><label>ID ресторана<input name="restaurant" inputmode="numeric" pattern="[0-9]{1,12}" required value="'+safe(s.restaurant)+'" '+(liveBusy?'disabled':'')+'/></label><label><input name="auto" type="checkbox" '+(s.auto?'checked':'')+' '+(liveBusy?'disabled':'')+'> Обновлять раз в сутки при запуске</label><button class="primary full" type="submit" '+(!available||liveBusy?'disabled':'')+'>Загрузить / обновить</button><small class="muted">Последняя загрузка: '+safe(updated)+(s.partial?' · частичная':'')+(s.count!=null?' · '+safe(s.count)+' позиций':'')+'</small>'+(s.capturedAt?'<small class="muted">Архив от '+safe(new Date(s.capturedAt).toLocaleString('ru-RU'))+'</small>':'')+(s.error?'<small class="muted">'+safe(s.error)+'</small>':'')+(source==='rs'&&s.promos?.length?'<small class="muted">Разделов акций: '+s.promos.length+'</small>':'')+'</form>';
+ }).join('<hr/>')+'<p class="muted" id="live-menu-progress" aria-live="polite">'+safe(liveProgress||(!available?'Онлайн-обновление доступно в Android-приложении.':''))+'</p><button class="subtle full" data-action="live-menu-har" '+(liveBusy?'disabled':'')+'>Импорт из HAR</button><small class="muted">Если сервер отклоняет запросы, запиши меню на официальном сайте и выбери HAR с содержимым ответов. Файл обрабатывается только на устройстве; цены будут на дату записи.</small><button class="subtle full" data-action="live-menu-reset" '+(liveBusy?'disabled':'')+'>Вернуть скрытые онлайн-позиции</button><small class="muted">Купоны с неподтверждённым составом, ценой или КБЖУ показываются в каталоге, но не участвуют в подборе.</small></div></details>';
 }
 function liveProductInfo(x){
  if(!x.liveSource)return '';
- const flags=[x.liveCoupon?'Купон':'Онлайн-меню','Ресторан '+x.liveRestaurant,x.livePinned?'Изменено вручную':'',x.liveUnavailable?'Больше не в актуальном меню':'',x.liveUnverified?'Цена / состав требуют проверки':''].filter(Boolean);
+ const flags=[x.liveCoupon?'Купон':'Онлайн-меню',x.liveCapturedAt?'Архив от '+new Date(x.liveCapturedAt).toLocaleDateString('ru-RU'):'','Ресторан '+x.liveRestaurant,x.livePinned?'Изменено вручную':'',x.liveUnavailable?'Больше не в актуальном меню':'',x.liveUnverified?'Цена / состав требуют проверки':''].filter(Boolean);
  const options=(x.liveOptions||[]).map(group=>'<p><b>'+safe(group.name)+'</b><br/>'+group.choices.map(o=>safe(o.name)+(o.delta===null?' (доплата не указана)':o.delta?' ('+(o.delta>0?'+':'')+rub(o.delta)+')':'')).join('<br/>')+'</p>').join('');
  return '<section><p class="muted">'+safe(flags.join(' · '))+'</p>'+(x.liveChannels?.length?'<p class="muted">'+safe(x.liveChannels.map(c=>c==='kiosk_instore'?'Терминал':'Приложение').join(' / '))+'</p>':'')+(x.liveCouponCode&&x.liveCoupon?'<p>Код купона: '+safe(x.liveCouponCode)+'</p>':'')+(x.liveOldPrice!=null&&x.price!=null&&x.liveOldPrice>x.price?'<p>Старая цена: '+rub(x.liveOldPrice)+'</p>':'')+(x.description?'<p>'+safe(x.description)+'</p>':'')+(options?'<h3>Варианты в ресторане</h3>'+options:'')+'</section>';
 }
@@ -602,7 +612,7 @@ async function syncLiveMenu(source,restaurant,auto=false,background=false){
  if(typeof ParabyteNative==='undefined'||typeof ParabyteNative.requestMenu!=='function'){if(!background)tell('Обновление доступно в Android-приложении',true);return false;}
  liveBusy=source;liveProgress='Подключение: '+LIVE_DEFAULTS[source].name;
  if(view==='places'&&!editing&&!openProduct&&!catalogAdd&&!background)render();
- const oldSettings=state.liveMenus||{},previous=liveSettings(source);
+ const oldSettings=state.liveMenus||{},previous=liveSettings(source);livePanelOpen=true;
  const progress=(i,n)=>{
   liveProgress=LIVE_DEFAULTS[source].name+': '+i+' / '+n;
   const el=document.getElementById('live-menu-progress');if(el)el.textContent=liveProgress;
@@ -632,7 +642,7 @@ async function syncLiveMenu(source,restaurant,auto=false,background=false){
  }catch(e){
   error=String(e.message||e);
   // A failed request never invalidates an offline menu.
-  state.liveMenus={...(state.liveMenus||{}),[source]:{...previous,error,attempted:new Date().toISOString()}};
+  state.liveMenus={...(state.liveMenus||{}),[source]:{...previous,auto:/HTTP (401|403|429)/.test(error)?false:auto,error,attempted:new Date().toISOString()}};
   save();liveProgress='Ошибка: '+error;
  }
  liveBusy='';
@@ -641,6 +651,43 @@ async function syncLiveMenu(source,restaurant,auto=false,background=false){
   else showToast(liveProgress,!success);
  }else if(view==='places'&&!editing&&!openProduct&&!catalogAdd)render();
  return success;
+}
+function importCapturedMenu(har){
+ if(liveBusy)return tell('Дождись завершения загрузки меню',true);
+ const ids=harRestaurants||{bk:String(liveSettings('bk').restaurant),rs:String(liveSettings('rs').restaurant)};
+ harRestaurants=null;
+ const data=LiveMenus.fromHar(har,ids);
+ const count=Object.values(data).reduce((n,d)=>n+d.products.length+d.combos.length,0);
+ if(typeof confirm==='function'&&!confirm('Импортировать '+count+' позиций из архива? Цены на дату записи, возможны неполные данные. Ручные блюда сохранятся.'))return;
+ const prev={customProducts:state.customProducts,customCombos:state.customCombos,customPlaces:state.customPlaces,liveMenus:state.liveMenus};
+ try{
+  for(const [source,d] of Object.entries(data)){
+   const restaurant=String(ids[source]),previous=liveSettings(source);
+   // An older capture must not overwrite more recent live records or pinned edits.
+   const at=d.capturedAt||'';
+   const aliases=source==='bk'?['бургер кинг','burger king','burgerking']:['ростикс','rostics',"rostic’s","rostic's",'kfc'];
+   const place=state.customPlaces.find(p=>aliases.includes(String(p.name).trim().toLowerCase()));
+   const name=place?.name||LIVE_DEFAULTS[source].name;
+   const prepare=x=>({...x,chain:name,createdAt:at||new Date().toISOString(),liveCapturedAt:at||null,liveUpdatedAt:at||null,liveUnverified:!!x.liveUnverified||!at});
+   const combine=(old,incoming)=>{
+    const map=new Map(old.map(x=>[x.id,x]));
+    for(const entry of incoming.map(prepare)){
+     const prior=map.get(entry.id);
+     if((state.liveHidden||[]).includes(entry.id)||prior?.livePinned||(prior&&String(prior.liveUpdatedAt||'')>at))continue;
+     // Keep a complete previous record rather than replacing it with a partial response.
+     if(prior&&['kcal','protein','fat','carbs','weight'].every(k=>prior[k]!=null)&&['kcal','protein','fat','carbs','weight'].some(k=>entry[k]==null))continue;
+     map.set(entry.id,{...entry,createdAt:prior?.createdAt||entry.createdAt});
+    }
+    return [...map.values()].map(x=>x.liveSource===source&&!x.livePinned?{...x,liveUnavailable:String(x.liveRestaurant)!==restaurant}:x);
+   };
+   state.customProducts=combine(state.customProducts,d.products);
+   state.customCombos=combine(state.customCombos,d.combos);
+   if(!place)state.customPlaces=[...state.customPlaces,{id:'live_place_'+source,name,kind:'fast',buildings:[]}];
+   state.liveMenus={...(state.liveMenus||{}),[source]:{...previous,restaurant,partial:true,capturedAt:at,count:d.products.length+d.combos.length,error:'Данные из HAR; актуальность в реальном времени не проверена.'}};
+  }
+  if(!save())throw Error('Не удалось сохранить архив');
+ }catch(e){Object.assign(state,prev);throw e;}
+ livePanelOpen=true;return tell('Импортировано из HAR: '+count+' позиций (цены на дату записи)');
 }
 async function autoLiveMenus(){
  if(typeof LiveMenus==='undefined'||typeof ParabyteNative==='undefined'||typeof ParabyteNative.requestMenu!=='function')return;
@@ -664,6 +711,7 @@ for(const event of ['pointerup','pointercancel'])document.addEventListener(event
 /* Keep the disclosed settings panel state through partial re-renders. */
 document.addEventListener('toggle',e=>{
  const el=e.target;
+ if(el?.id==='live-menu-panel')livePanelOpen=el.open;
  if(el?.id==='settings-group')settingsPanels.group=el.open;
  if(el?.id==='settings-history'){
   settingsPanels.history=el.open;
