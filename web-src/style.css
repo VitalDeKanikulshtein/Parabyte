@@ -345,3 +345,6 @@ details>summary{cursor:pointer;user-select:none;touch-action:manipulation}
 
 /* Compact main-screen actions, keeping a 44px touch target. */
 .day-info .day-status{margin-top:8px;gap:6px;flex-wrap:nowrap}.day-info .day-status button{flex:1 1 0;min-width:0;min-height:44px;padding:5px 7px;font-size:clamp(10px,2.9vw,12px);line-height:1.2;border-radius:10px;overflow-wrap:anywhere}.day-info .when{padding:9px 10px;margin-bottom:0}.day-info{padding:14px}
+
+/* Explicit removal controls for imported catalog entries. */
+.live-remove{margin-top:5px;color:#963c2b!important;border:1px solid #e8c2b5!important;background:#fff8f4!important}.live-remove:disabled{opacity:.48;cursor:default}
