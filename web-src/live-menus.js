@@ -202,7 +202,7 @@ const LiveMenus=(()=>{
   // Some releases render catalog cards as React elements rather than DTOs.
   if(!coupons)eachFlight(rows,o=>{
    const m=typeof o.href==='string'&&/^\/product\/(\d{1,12})$/.exec(o.href);
-   if(m&&!found.has(m[1]))found.set(m[1],rsCard(o,rows)||{id:m[1]});
+   if(m){const existing=found.get(m[1]);if(!existing||!existing.name||num(existing.priceMinor)===null){const card=rsCard(o,rows)||{id:m[1]};found.set(m[1],{...card,...existing});}}
   });
   return found;
  }
@@ -218,7 +218,7 @@ const LiveMenus=(()=>{
   const x=base('rs',restaurant,id,name,price,combo);
   x.liveCoupon=!!record.coupon;x.liveOldPrice=money(record.oldPriceMinor);
   x.photo=photo(s?.image?.[0])||photo(record.imageUrl);
-  x.livePriceFrom=record.pricePrefix==='from'&&num(s?.offers?.price)===null;x.liveUnverified=x.livePriceFrom||price===null;
+  x.livePriceFrom=record.pricePrefix==='from';x.liveUnverified=x.livePriceFrom||price===null;
   x.description=record.specification||'';
   if(record.rkeeperCode)x.liveCouponCode=String(record.rkeeperCode);
   if(Array.isArray(record.salesChannels))x.liveChannels=record.salesChannels.filter(x=>['mobile_instore','kiosk_instore'].includes(x));
