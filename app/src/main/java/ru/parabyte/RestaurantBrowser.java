@@ -104,7 +104,7 @@ final class RestaurantBrowser {
                 }
             });
             WebViewCompat.addWebMessageListener(browser,"ParabyteCatalog",origins,(view,message,origin,isMainFrame,reply)->{
-                if(isMainFrame&&official(origin)&&official(Uri.parse(view.getUrl()==null?"":view.getUrl())))receive(message.getData());
+                if(isMainFrame&&official(origin))receive(message.getData());
             });
             WebViewCompat.addDocumentStartJavaScript(browser,script,origins);
             layout.addView(browser,new LinearLayout.LayoutParams(-1,0,1));
@@ -155,7 +155,7 @@ final class RestaurantBrowser {
         return clean;
     }
     private void receive(String raw){
-        if(raw==null||raw.length()>150000||entries.length()>=300||totalChars>=22000000)return;
+        if(raw==null||raw.length()>150000||entries.length()>=300||totalChars>=12000000)return;
         try{
             JSONObject m=new JSONObject(raw);String id=m.optString("id"),chunk=m.optString("chunk");
             if(!id.matches("[a-z0-9-]{1,60}")||chunk.length()>20000)return;
@@ -166,7 +166,7 @@ final class RestaurantBrowser {
                 buffer=new StringBuilder();
             }
             if(buffer==null||!id.equals(currentId)||currentRequest==null)return;
-            if(buffer.length()+chunk.length()>8000000||totalChars+buffer.length()+chunk.length()>22000000){buffer=null;return;}
+            if(buffer.length()+chunk.length()>8000000||totalChars+buffer.length()+chunk.length()>12000000){buffer=null;return;}
             buffer.append(chunk);
             if(!m.optBoolean("last"))return;
             String text=buffer.toString();buffer=null;
