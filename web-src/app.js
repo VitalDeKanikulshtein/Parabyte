@@ -96,7 +96,7 @@ function alternativeCombos(combo,baseLookup){
   if(values.length)slots.set(slot,values);
  }
  const rules=[...slots].map(([slot,opts])=>({slot,opts}));if(!rules.length)return [];
- const result=[],MAX_VARIANTS=4096;
+ const result=[],MAX_VARIANTS=combo.liveSource?64:4096;
  const walk=(i,parts,delta,changes)=>{
   if(result.length>=MAX_VARIANTS)return;
   if(i===rules.length){
@@ -578,13 +578,20 @@ function liveProductInfo(x){
  if(!x.liveSource)return '';
  const flags=[x.liveCoupon?'Купон':'Онлайн-меню','Ресторан '+x.liveRestaurant,x.livePinned?'Изменено вручную':'',x.liveUnavailable?'Больше не в актуальном меню':'',x.liveUnverified?'Цена / состав требуют проверки':''].filter(Boolean);
  const options=(x.liveOptions||[]).map(group=>'<p><b>'+safe(group.name)+'</b><br/>'+group.choices.map(o=>safe(o.name)+(o.delta===null?' (доплата не указана)':o.delta?' ('+(o.delta>0?'+':'')+rub(o.delta)+')':'')).join('<br/>')+'</p>').join('');
- return '<section><p class="muted">'+safe(flags.join(' · '))+'</p>'+(x.liveCouponCode&&x.liveCoupon?'<p>Код купона: '+safe(x.liveCouponCode)+'</p>':'')+(x.liveOldPrice!=null&&x.liveOldPrice>x.price?'<p>Старая цена: '+rub(x.liveOldPrice)+'</p>':'')+(x.description?'<p>'+safe(x.description)+'</p>':'')+(options?'<h3>Варианты в ресторане</h3>'+options:'')+'</section>';
+ return '<section><p class="muted">'+safe(flags.join(' · '))+'</p>'+(x.liveChannels?.length?'<p class="muted">'+safe(x.liveChannels.map(c=>c==='kiosk_instore'?'Терминал':'Приложение').join(' / '))+'</p>':'')+(x.liveCouponCode&&x.liveCoupon?'<p>Код купона: '+safe(x.liveCouponCode)+'</p>':'')+(x.liveOldPrice!=null&&x.price!=null&&x.liveOldPrice>x.price?'<p>Старая цена: '+rub(x.liveOldPrice)+'</p>':'')+(x.description?'<p>'+safe(x.description)+'</p>':'')+(options?'<h3>Варианты в ресторане</h3>'+options:'')+'</section>';
 }
+window.__parabyteMenuChunk=(id,chunk,last)=>{
+ const p=pending[id];if(!p||!Array.isArray(p.menuChunks)||typeof chunk!=='string')return;
+ p.menuChars=(p.menuChars||0)+chunk.length;
+ if(p.menuChars>8000000){delete pending[id];p.reject(Error('Слишком большой ответ меню'));return;}
+ p.menuChunks.push(chunk);
+ if(last){delete pending[id];p.resolve({text:p.menuChunks.join('')});}
+};
 function liveRequest(operation,restaurant,id='',key=''){
  return new Promise((resolve,reject)=>{
   const rid=uid('p');
   const timeout=setTimeout(()=>{if(pending[rid]){delete pending[rid];reject(Error('Истекло время запроса меню'));}},45000);
-  pending[rid]={resolve:r=>{clearTimeout(timeout);resolve(r.text);},reject:e=>{clearTimeout(timeout);reject(e);}};
+  pending[rid]={menuChunks:[],resolve:r=>{clearTimeout(timeout);resolve(r.text);},reject:e=>{clearTimeout(timeout);reject(e);}};
   try{ParabyteNative.requestMenu(rid,operation,String(restaurant),String(id),String(key));}
   catch(e){clearTimeout(timeout);delete pending[rid];reject(e);}
  });
