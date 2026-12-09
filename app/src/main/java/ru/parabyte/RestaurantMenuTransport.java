@@ -53,7 +53,30 @@ final class RestaurantMenuTransport {
         throw new IllegalArgumentException("Неизвестный запрос меню");
     }
 
+    private static final class HttpError extends Exception {
+        final int code;
+        HttpError(int code, String address) {
+            super((address.contains("rostics.ru") ? "Ростикс" : "Бургер Кинг") +
+                ": HTTP " + code + (code == 403 ? " — сервер отклонил гостевой запрос" :
+                code == 503 ? " — сервис временно недоступен" : ""));
+            this.code=code;
+        }
+    }
+
     private String http(String address, String body, boolean rostics, boolean select) throws Exception {
+        try {
+            return httpOnce(address,body,rostics,select);
+        } catch (HttpError e) {
+            // Do not retry access denials. A single delayed retry for transient failures.
+            if (e.code == 503 || e.code == 502 || e.code == 504) {
+                Thread.sleep(1500);
+                return httpOnce(address,body,rostics,select);
+            }
+            throw e;
+        }
+    }
+
+    private String httpOnce(String address, String body, boolean rostics, boolean select) throws Exception {
         URL url = new URL(address);
         URI uri = url.toURI();
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -62,9 +85,9 @@ final class RestaurantMenuTransport {
             c.setConnectTimeout(12000);
             c.setReadTimeout(18000);
             c.setRequestMethod(body == null ? "GET" : "POST");
-            c.setRequestProperty("Accept-Language","ru-RU,ru;q=0.9");
-            c.setRequestProperty("User-Agent","Parabyte/1.1 Android");
-            c.setRequestProperty("Accept", rostics ? "text/x-component, text/html;q=0.8" : "application/json");
+            c.setRequestProperty("Accept-Language",rostics?"ru-RU,ru;q=0.9":"ru");
+            c.setRequestProperty("User-Agent","Parabyte/1.1.1 Android");
+            c.setRequestProperty("Accept", rostics ? "text/x-component" : "application/json");
             if (rostics) {
                 if (select) {
                     c.setRequestProperty("next-action", SELECT_ACTION);
@@ -73,6 +96,8 @@ final class RestaurantMenuTransport {
                     c.setRequestProperty("Content-Type","text/plain;charset=UTF-8");
                 } else {
                     c.setRequestProperty("RSC","1");
+                    c.setRequestProperty("next-router-state-tree", TREE);
+                    c.setRequestProperty("next-url", "/");
                 }
                 for (Map.Entry<String,List<String>> h : cookies.get(uri, java.util.Collections.emptyMap()).entrySet())
                     for (String value : h.getValue()) c.addRequestProperty(h.getKey(),value);
@@ -88,7 +113,7 @@ final class RestaurantMenuTransport {
             }
             int status = c.getResponseCode();
             if (rostics) cookies.put(uri,c.getHeaderFields());
-            if (status != 200) throw new IllegalStateException("HTTP " + status);
+            if (status != 200) throw new HttpError(status,address);
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[16384]; int n;
                 while ((n = in.read(buf)) != -1) {
