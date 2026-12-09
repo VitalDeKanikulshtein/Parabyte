@@ -31,7 +31,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Run tests
-        run: node tests/test_collected_menu.cjs
+        run: |
+          node tests/test_collected_menu.cjs
+          node tests/test_live_menus.cjs
       - name: Bundle web interface
         run: python3 build_web.py
       - name: Read version
