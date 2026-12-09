@@ -42,7 +42,7 @@ const LiveMenus=(()=>{
   x.liveImagePath=m.image?.name||null;
   x.liveValidTill=c.valid_till||null;
   const parts=[],options=[];
-  let exact=true,price=num(m.price);
+  let exact=true,price=num(m.price),hasSlotPrice=false;
   for(const slot of list(c.slots)){
    const min=num(slot.min_limit),max=num(slot.max_limit);
    if(min===0)continue;
@@ -52,11 +52,15 @@ const LiveMenus=(()=>{
    // The coupon response carries actual per-slot prices. Do not treat upsale_price
    // as an additional charge on top of main_info.price.
    const chosen=choices.find(o=>o.d.preselected===true)||choices.find(o=>o.d.upsale===false)||choices[0];
-   price+=Number(chosen.d.main_info.price);parts.push(chosen.item);
-   options.push({name:chosen.item.name,choices:choices.map(o=>({name:o.item.name,delta:rounded((Number(o.d.main_info.price)-Number(chosen.d.main_info.price))/100)}))});
+   price+=Number(chosen.d.main_info.price);hasSlotPrice=hasSlotPrice||Number(chosen.d.main_info.price)>0;parts.push(chosen.item);
+   options.push({name:chosen.item.name,selectedId:chosen.item.id,choices:choices.map(o=>({id:o.item.id,name:o.item.name,delta:rounded((Number(o.d.main_info.price)-Number(chosen.d.main_info.price))/100)}))});
   }
+  // The captured coupon has zero base price and absolute slot prices. If both
+  // the base and slots carry a positive price, do not guess whether they are additive.
+  if(num(m.price)>0&&hasSlotPrice)exact=false;
+  if(options.length)x.liveOptions=options;
   if(parts.length&&exact){
-   x.price=money(price);x.parts=parts.map(p=>p.name);sum(x,parts);x.liveOptions=options;
+   x.price=money(price);x.parts=parts.map(p=>p.name);sum(x,parts);
   }else if(list(c.slots).length){x.price=num(m.price)>0?money(m.price):null;x.liveUnverified=true;}
   else {
    const d=bkDish(c,restaurant);
@@ -66,19 +70,20 @@ const LiveMenus=(()=>{
   return x;
  }
  function bkMenu(raw,restaurant){
-  const result=typeof raw==='string'?JSON.parse(raw).result:raw.result||raw;
+  const root=typeof raw==='string'?JSON.parse(raw):raw;
+  const result=root.result||root;
   if(!result||!Array.isArray(result.categories))throw Error('Не получен каталог Бургер Кинга');
   const positions=bkCategoryPositions(result),products=new Map(),combos=new Map(),groups=new Set(),coupons=new Set();
   const byType=t=>new Set(positions.filter(p=>p.type===t).map(p=>p.id));
   const dishIds=byType('dish'),comboIds=byType('combo'),groupIds=byType('group'),couponIds=byType('general_coupon');
   let priceKey='';
-  walk(result,o=>{if(typeof o.prices_key==='string'&&/^[a-zA-Z0-9_-]{1,150}$/.test(o.prices_key))priceKey=o.prices_key;});
+  walk(root,o=>{if(typeof o.prices_key==='string'&&/^[a-zA-Z0-9_-]{1,150}$/.test(o.prices_key))priceKey=o.prices_key;});
   // Only catalog-level dishes/groups and coupons, never recursively import slot-only prices.
   const scan=(o)=>{
    if(!o||typeof o!=='object')return;
    if(Array.isArray(o)){for(const p of o)scan(p);return;}
    const m=o.main_info||o, id=String(m.id??'');
-   if(idOk(id)&&dishIds.has(id)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
+   if(idOk(id)&&dishIds.has(id)&&!Array.isArray(o.dishes)&&!o.slots?.some(s=>s.dishes?.length)&&typeof m.name==='string'){
     const d=bkDish(o,restaurant);if(d)products.set(d.id,d);return;
    }
    if(idOk(id)&&couponIds.has(id)&&o.main_info){const c=bkCoupon(o,restaurant);if(c)combos.set(c.id,c);if(!o.slots?.length)coupons.add(id);return;}
@@ -110,8 +115,19 @@ const LiveMenus=(()=>{
      }else{
       const item=bkCoupon(r?.general_coupon,restaurant);if(!item)throw Error('Нет купона');m.combos.set(item.id,item);
      }
-    }catch(e){failed++;}
+    }catch(e){failed++;if(/HTTP (401|403|429)/.test(String(e.message))){failed+=todo.length-i-1;break;}}
    }
+  }
+  // Connect exact-price coupon slots to existing ordinary products, so Parabyte's
+  // normal combo editor and swap engine can use verified surcharges.
+  for(const combo of m.combos.values()){
+   if(combo.liveUnverified||!combo.liveOptions?.length)continue;
+   const ids=combo.liveOptions.map(g=>g.selectedId);
+   if(!ids.every(id=>m.products.has(id)))continue;
+   const parts=ids.map(id=>m.products.get(id));
+   if(!fields.every(k=>parts.every(x=>num(x[k])!==null)&&Math.abs(parts.reduce((v,x)=>v+x[k],0)-combo[k])<0.02))continue;
+   combo.partIds=ids;
+   combo.swaps=combo.liveOptions.map((g,slot)=>({slot,options:g.choices.filter(o=>o.id!==g.selectedId&&m.products.has(o.id)&&Number.isFinite(o.delta)&&fields.every(k=>num(m.products.get(o.id)[k])!==null)).map(o=>({id:o.id,delta:o.delta}))})).filter(g=>g.options.length);
   }
   if(!m.products.size&&!m.combos.size)throw Error('Меню не содержит доступных позиций');
   return {products:[...m.products.values()],combos:[...m.combos.values()],partial:failed>0,failed};
@@ -173,8 +189,9 @@ const LiveMenus=(()=>{
   x.livePriceFrom=record.pricePrefix==='from';x.liveUnverified=x.livePriceFrom||price===null;
   x.description=record.specification||'';
   if(record.rkeeperCode)x.liveCouponCode=String(record.rkeeperCode);
+  if(Array.isArray(record.salesChannels))x.liveChannels=record.salesChannels.filter(x=>['mobile_instore','kiosk_instore'].includes(x));
   if(!detailRows)return x;
-  if(!combo){
+  if(!combo||record.type==='dish'){
    let data=null;
    eachFlight(detailRows,o=>{
     if(o.nutrition&&o.weight&&num(o.weight.value)!==null&&
@@ -217,12 +234,14 @@ const LiveMenus=(()=>{
   return x;
  }
  async function rostics(request,restaurant,progress=()=>{}){
-  const selected=flight(await request('rs-select',restaurant));
-  const selectedIds=storeIds(selected);
-  if(!selectedIds.has(String(restaurant)))throw Error('Ростикс не подтвердил выбранный ресторан (возможно, изменился сайт)');
-  const menu=flight(await request('rs-menu',restaurant));
-  const stores=storeIds(menu);
-  if(!stores.has(String(restaurant))||[...stores].some(id=>id!==String(restaurant)))throw Error('Ростикс не подтвердил ресторан в меню; цены другого ресторана не сохранены');
+  const matches=rows=>{const ids=storeIds(rows);return ids.has(String(restaurant))&&[...ids].every(id=>id===String(restaurant));};
+  let menu=flight(await request('rs-menu',restaurant)),selected=new Map();
+  if(!matches(menu)){
+   selected=flight(await request('rs-select',restaurant));
+   if(!matches(selected))throw Error('Ростикс не подтвердил выбранный ресторан (возможно, изменился сайт)');
+   menu=flight(await request('rs-menu',restaurant));
+  }
+  if(!matches(menu))throw Error('Ростикс не подтвердил ресторан в меню; цены другого ресторана не сохранены');
   const records=rsListing(menu);
   for(const [id,rec] of rsListing(selected))if(!records.has(id))records.set(id,rec);
   if(!records.size)throw Error('Не найдены товары в меню Ростикса');
@@ -247,9 +266,18 @@ const LiveMenus=(()=>{
    try{
     detail=flight(await request('rs-product',restaurant,rec.id));
     if(!detail.size||[...storeIds(detail)].some(id=>id!==String(restaurant)))throw Error('Не получена карточка');
-   }catch(e){failed++;}
+   }catch(e){failed++;if(/HTTP (401|403|429)/.test(String(e.message))){failed+=ordered.length-i-1;for(const tail of ordered.slice(i)){const cached=rsBase(tail,restaurant,null);if(cached){if(cached.combo)combos.push(cached);else products.push(cached);}}break;}}
    const x=rsBase(rec,restaurant,detail);
    if(x){if(x.combo)combos.push(x);else products.push(x);}else failed++;
+  }
+  // For fixed-price sets with a single explicitly available component per slot,
+  // use the ordinary product nutrition, but do not assume any swap is free.
+  const byId=new Map(products.map(p=>[p.liveId,p]));
+  for(const combo of combos){
+   if(combo.livePriceFrom||combo.price===null||!combo.liveOptions?.length||!combo.liveOptions.every(g=>g.choices.length===1))continue;
+   const parts=combo.liveOptions.map(g=>byId.get(g.choices[0].id));
+   if(parts.some(p=>!p||!fields.every(k=>num(p[k])!==null)))continue;
+   combo.parts=parts.map(p=>p.name);combo.partIds=parts.map(p=>p.id);sum(combo,parts);combo.liveUnverified=false;
   }
   if(!products.length&&!combos.length)throw Error('Не получены позиции Ростикса');
   return {products,combos,promos,partial:failed>0,failed};
@@ -263,12 +291,16 @@ const LiveMenus=(()=>{
    if(old.liveSource!==source){result.push(old);continue;}
    const next=fresh.get(old.id);
    if(next){
-    const improved={...old,...next,createdAt:old.createdAt||next.createdAt};
-    if(partial)for(const k of [...fields,'photo','price'])if(next[k]==null&&old[k]!=null)improved[k]=old[k];
+    const improved={...next,createdAt:old.createdAt||next.createdAt,liveUnavailable:false};
+    // Keep a verified previous record on partial failures, without pairing new
+    // prices with old unverified nutrition or obsolete swap rules.
+    if(partial&&fields.some(k=>next[k]==null)&&fields.every(k=>old[k]!=null)){
+     result.push({...old,liveUnavailable:false});fresh.delete(old.id);continue;
+    }
     result.push(old.livePinned?{...old,liveUnavailable:false}:improved);
     fresh.delete(old.id);
    }else if(old.livePinned)result.push(old);
-   else result.push({...old,liveUnavailable:partial?!!old.liveUnavailable:true});
+   else result.push({...old,liveUnavailable:String(old.liveRestaurant)!==String(restaurant)||!partial||!!old.liveUnavailable});
   }
   return [...result,...fresh.values()];
  }
