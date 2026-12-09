@@ -81,6 +81,21 @@ async function run(){
  assert.equal(capDailyFoodBudget({maxDailyFood:200,history:[{type:'food',price:140,dateKey:'2026-12-09'},{type:'travel',price:35,dateKey:'2026-12-09'}]},'2026-12-09',500),60);
  assert.equal(capDailyFoodBudget({maxDailyFood:null},'2026-12-09',500),500);
  assert.equal(capDailyFoodBudget({maxDailyFood:0},'2026-12-09',500),0);
+ const manual={id:'manual',name:'Ручной бургер',chain:'Бургер Кинг'};
+ const edited={...parsed,livePinned:true};
+ const manualCombo={id:'personal-combo',partIds:[parsed.id+'@300',manual.id]};
+ const rsCombo={id:'live_rs_test',liveSource:'rs',combo:true};
+ const existing={customProducts:[manual,edited],customCombos:[manualCombo,rsCombo],liveMenus:{bk:{restaurant:'296',auto:true,updated:'old'},rs:{restaurant:'74015173',auto:true}},history:[{id:'purchase'}]};
+ const remove=L.planRemoval(existing,'bk');
+ assert.equal(remove.removed.length,1);assert.equal(remove.pinned,1);
+ assert.equal(remove.products[0],manual);assert.equal(remove.combos.length,2);
+ assert.equal(remove.dependencies[0],manualCombo);assert.equal(remove.settings.bk.auto,false);
+ assert.equal(remove.settings.bk.restaurant,'296');assert.equal(remove.settings.bk.updated,undefined);
+ assert.equal(remove.settings.rs.auto,true);assert.equal(existing.customProducts.length,2);
+ const all=L.planRemoval(existing,'all');
+ assert.equal(all.removed.length,2);assert.equal(all.combos[0],manualCombo);
+ assert.equal(all.settings.rs.auto,false);assert.equal(existing.history.length,1);
+ console.log('OK: bulk removal and manual record preservation');
  console.log('OK: live menu parsing, local HAR fallback, price units, coupon swaps, RSC, restaurant checks, cache, user edits and daily food cap');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
